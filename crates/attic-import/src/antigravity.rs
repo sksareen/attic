@@ -101,8 +101,16 @@ fn ts_ms(payload: &[u8]) -> Option<i64> {
     secs.checked_mul(1000)?.checked_add(nanos / 1_000_000)
 }
 
+/// Only names from known model families: field 5.9.7 also holds opaque ids
+/// (seen on a real Mac: a 23-char random token), which mean nothing to a reader.
 fn looks_like_model(s: &str) -> bool {
-    (3..=64).contains(&s.len())
+    let l = s.to_ascii_lowercase();
+    [
+        "gemini", "claude", "gpt", "o1", "o3", "o4", "llama", "gemma", "mistral", "deepseek", "qwen",
+    ]
+    .iter()
+    .any(|f| l.starts_with(f) || l.contains(&format!("/{f}")))
+        && (3..=64).contains(&s.len())
         && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/'))
@@ -150,7 +158,16 @@ fn parse_db(path: &Path) -> Result<Option<Conversation>, SourceError> {
     let mut model: Option<String> = None;
     for row in rows {
         let Ok((ty, Some(payload))) = row else { continue };
-        let Some(text) = proto::get_str(&payload, &[19, 2]) else {
+        // User turns (14) carry text at 19.2. Model turns (15) carry the reply at 20.1, with a
+        // copy at 20.8; 20.3 looks like thinking or a summary and 20.7 a tool call, both skipped.
+        let text = if ty == 14 {
+            proto::get_str(&payload, &[19, 2])
+        } else {
+            proto::get_str(&payload, &[20, 1])
+                .filter(|t| !t.trim().is_empty())
+                .or_else(|| proto::get_str(&payload, &[20, 8]))
+        };
+        let Some(text) = text else {
             continue;
         };
         if text.trim().is_empty() {

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use attic_core::{Conversation, Message, Role, Source, SourceError, SourceKind};
 use serde_json::Value;
 
-use crate::util::{iso_field, perr, str_field, truncate_title, walk_files};
+use crate::util::{iso_field, perr, str_field, walk_files};
 
 pub struct ClaudeCodeHistory {
     files: Vec<PathBuf>,
@@ -166,11 +166,20 @@ fn parse_file(path: &Path, malformed: &mut usize) -> Result<Option<Conversation>
         .find_map(|m| m.created_at)
         .unwrap_or(created);
     let title = summary.unwrap_or_else(|| {
-        messages
-            .iter()
-            .find(|m| m.role == Role::User)
-            .map(|m| truncate_title(&m.text, 80))
-            .unwrap_or_else(|| "Untitled".into())
+        crate::util::title_from_user_text(
+            messages
+                .iter()
+                .filter(|m| m.role == Role::User)
+                .map(|m| m.text.as_str()),
+            80,
+        )
+        .or_else(|| {
+            messages
+                .iter()
+                .find(|m| m.role == Role::Assistant && !m.text.trim().is_empty())
+                .map(|m| crate::util::truncate_title(m.text.lines().next().unwrap_or(""), 80))
+        })
+        .unwrap_or_else(|| "Untitled".into())
     });
     Ok(Some(Conversation {
         source: SourceKind::ClaudeCode,

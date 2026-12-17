@@ -109,7 +109,12 @@ pub fn print_conversation(ui: &Ui, id: &str, c: &Conversation) {
     if let Some(m) = &c.model {
         meta.push(m.clone());
     }
-    meta.push(local_date(c.created_at));
+    let (started, updated) = (local_date(c.created_at), local_date(c.updated_at));
+    if started == updated {
+        meta.push(started);
+    } else {
+        meta.push(format!("started {started}, updated {updated}"));
+    }
     meta.push(id.to_string());
     println!("{}{}", ui.dot(c.source.as_str()), ui.dim(&meta.join(" · ")));
     for m in &c.messages {

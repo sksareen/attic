@@ -216,3 +216,34 @@ fn reopen_keeps_data_and_schema() {
     assert_eq!(s.stats().unwrap().conversations, 1);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn messages_found_later_are_shown_in_time_order() {
+    let mut s = Store::open_in_memory().unwrap();
+    let m = |role, text: &str, t| Message {
+        role,
+        text: text.into(),
+        created_at: Some(t),
+    };
+    let mut c = Conversation {
+        source: SourceKind::Antigravity,
+        external_id: "late".into(),
+        title: "t".into(),
+        model: None,
+        created_at: 1,
+        updated_at: 4,
+        messages: vec![m(Role::User, "q1", 1), m(Role::User, "q2", 3)],
+    };
+    s.ingest(&c).unwrap();
+    // A second pass finds the replies.
+    c.messages = vec![
+        m(Role::User, "q1", 1),
+        m(Role::Assistant, "a1", 2),
+        m(Role::User, "q2", 3),
+        m(Role::Assistant, "a2", 4),
+    ];
+    s.ingest(&c).unwrap();
+    let got = s.get(&c.short_id()).unwrap().unwrap().conversation;
+    let texts: Vec<_> = got.messages.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(texts, ["q1", "a1", "q2", "a2"]);
+}

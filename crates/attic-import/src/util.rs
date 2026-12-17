@@ -145,6 +145,15 @@ pub(crate) fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 
 /// First line of `s`, collapsed whitespace, at most `max` characters.
 pub(crate) fn truncate_title(s: &str, max: usize) -> String {
+    // Titles often come from text that was HTML-escaped, sometimes twice (`&amp;amp;#39;`).
+    let mut s = s.to_string();
+    for _ in 0..3 {
+        let d = decode_entities(&s);
+        if d == s {
+            break;
+        }
+        s = d;
+    }
     let flat: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= max {
         flat
@@ -328,4 +337,164 @@ pub(crate) fn looks_like_uuid_stem(file_name: &str) -> bool {
     parts.len() == 5
         && parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12])
         && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// Text with leading XML-ish wrapper blocks removed (`<command-message>…</command-message>`,
+/// `<system-reminder>…`, a lone `<tag>`), for deriving titles from agent prompts.
+pub(crate) fn strip_wrappers(s: &str) -> &str {
+    let mut t = s.trim_start();
+    for _ in 0..32 {
+        let Some(rest) = t.strip_prefix('<') else { break };
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == ':')
+            .collect();
+        if name.is_empty() || !rest[name.len()..].starts_with(['>', ' ', '/', '\n']) {
+            break;
+        }
+        let close = format!("</{name}>");
+        t = match t.find(&close) {
+            Some(i) => &t[i + close.len()..],
+            None => match t.find('>') {
+                Some(i) => &t[i + 1..],
+                None => break,
+            },
+        }
+        .trim_start();
+    }
+    t
+}
+
+/// A title from the first user message that still has text once wrappers are stripped.
+/// If every message is only wrappers, falls back to the first message's text with the
+/// tags removed (so `<command-name>/init</command-name>` gives "/init").
+pub(crate) fn title_from_user_text<'a>(
+    texts: impl IntoIterator<Item = &'a str>,
+    max: usize,
+) -> Option<String> {
+    let texts: Vec<&str> = texts.into_iter().collect();
+    texts
+        .iter()
+        .map(|t| strip_wrappers(t))
+        .find(|t| !t.trim().is_empty())
+        .map(|t| truncate_title(t, max))
+        .or_else(|| {
+            texts
+                .iter()
+                .map(|t| strip_tags(t))
+                .find(|t| !t.trim().is_empty())
+                .map(|t| truncate_title(&t, max))
+        })
+}
+
+/// Text with every `<tag …>` and `</tag>` marker removed, keeping what is between them.
+pub(crate) fn strip_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        let is_tag = after
+            .trim_start_matches('/')
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic());
+        match (is_tag, after.find('>')) {
+            (true, Some(j)) => {
+                out.push(' ');
+                rest = &after[j + 1..];
+            }
+            _ => {
+                out.push('<');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Decode HTML entities (`&amp;`, `&#39;`, `&#x27;`, …).
+pub(crate) fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let decoded = rest.find(';').filter(|&e| e <= 10).and_then(|e| {
+            let ent = &rest[1..e];
+            let ch = match ent {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some(' '),
+                _ => ent.strip_prefix('#').and_then(|n| {
+                    let code = match n.strip_prefix(['x', 'X']) {
+                        Some(h) => u32::from_str_radix(h, 16).ok()?,
+                        None => n.parse().ok()?,
+                    };
+                    char::from_u32(code)
+                }),
+            };
+            ch.map(|c| (c, e + 1))
+        });
+        match decoded {
+            Some((c, used)) => {
+                out.push(c);
+                rest = &rest[used..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod wrapper_tests {
+    use super::*;
+
+    #[test]
+    fn titles_decode_entities() {
+        assert_eq!(truncate_title("it&amp;amp;#39;s &lt;ok&gt;", 80), "it's <ok>");
+    }
+
+    #[test]
+    fn wrapper_only_titles_fall_back_to_inner_text() {
+        assert_eq!(
+            title_from_user_text(
+                ["<command-message>init is running</command-message> <command-name>/init</command-name>"],
+                80
+            )
+            .as_deref(),
+            Some("init is running /init")
+        );
+        assert_eq!(strip_tags("a < b <i>c</i>"), "a < b  c ");
+    }
+
+    #[test]
+    fn strips_leading_wrappers() {
+        assert_eq!(
+            strip_wrappers(
+                "<command-message>init</command-message>\n<command-name>/init</command-name> do it"
+            ),
+            "do it"
+        );
+        assert_eq!(
+            strip_wrappers("<system-reminder>x</system-reminder>Fix the bug"),
+            "Fix the bug"
+        );
+        assert_eq!(strip_wrappers("<br> hi"), "hi");
+        assert_eq!(strip_wrappers("a < b and <c>"), "a < b and <c>");
+        assert_eq!(strip_wrappers("<3 you"), "<3 you");
+        assert_eq!(
+            title_from_user_text(["<x>only</x>", "real title"], 80).as_deref(),
+            Some("real title")
+        );
+    }
 }

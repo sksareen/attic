@@ -37,7 +37,21 @@ fn payload(ty: u64, secs: u64, nanos: u64, text: &str, model: Option<&str>) -> V
     if let Some(m) = model {
         meta.extend(lf(9, &lf(7, m.as_bytes())));
     }
-    [vf(1, ty), vf(4, 3), lf(5, &meta), lf(19, &lf(2, text.as_bytes()))].concat()
+    // As on a real Mac: user text at 19.2; model reply at 20.1 (copy at 20.8, thinking at 20.3).
+    let body = if ty == 15 {
+        lf(
+            20,
+            &[
+                lf(3, b"thinking, not shown"),
+                lf(1, text.as_bytes()),
+                lf(8, text.as_bytes()),
+            ]
+            .concat(),
+        )
+    } else {
+        lf(19, &lf(2, text.as_bytes()))
+    };
+    [vf(1, ty), vf(4, 3), lf(5, &meta), body].concat()
 }
 
 fn make_db(dir: &Path, id: &str, steps: &[(i64, i64, Vec<u8>)]) {

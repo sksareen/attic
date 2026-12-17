@@ -112,6 +112,12 @@ About 5 minutes wall (03:57 to 04:02 UTC). Built from structure dumps taken on V
 About 8 minutes wall including the lead's local-time fix. Asked for by Vas while trying the CLI on the Mac.
 85 tests pass. Running total for workers: 982,403 tokens.
 
+### Phase 5 follow-ups from Vas's Mac (lead only, no workers)
+Four rounds of real-machine findings fixed on PR 5 in about 15 minutes: Antigravity replies (field 20.1),
+message order after re-import, opaque Antigravity model ids, wrapper-only and HTML-escaped titles, and
+redaction false positives (467 to 0 real ones on Vas's Claude Code history: paths, URLs, tool and chat
+ids, CamelCase folder names). 91 tests, gate PASS, 0 secrets leaked.
+
 ## Phase 6: Local embeddings, 2026-12-17 (PR 6)
 
 | Worker | Model | Tokens | Tool calls | Wall time |

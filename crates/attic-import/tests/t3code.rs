@@ -127,7 +127,7 @@ fn check(cs: &[Conversation]) {
     assert_eq!(cs.len(), 2);
     let a = cs.iter().find(|c| c.external_id == "t-1").unwrap();
     assert_eq!(a.title, "Fix the parser");
-    assert_eq!(a.model.as_deref(), Some("claudeAgent \u{b7} claude-opus-5-5"));
+    assert_eq!(a.model.as_deref(), Some("claude-opus-5-5"));
     assert_eq!(a.messages.len(), 2, "streaming and system rows skipped");
     assert_eq!(a.messages[0].role, Role::User);
     assert_eq!(a.messages[1].text, "done");
@@ -200,7 +200,7 @@ fn v1_fallback_and_deleted_threads() {
     let cs = all(tmp.path());
     assert_eq!(cs.len(), 1);
     assert_eq!(cs[0].title, "Old thread");
-    assert_eq!(cs[0].model.as_deref(), Some("codex \u{b7} gpt-5"));
+    assert_eq!(cs[0].model.as_deref(), Some("gpt-5"));
     assert_eq!(cs[0].messages.len(), 2);
 }
 
