@@ -240,6 +240,14 @@ pub(crate) fn detect(path: &Path) -> Result<Detected, SourceError> {
     if !path.exists() {
         return Err(perr(format!("{}: no such file or folder", path.display())));
     }
+    if crate::antigravity::looks_like(path) {
+        return found(SourceKind::Antigravity);
+    }
+    if let Some(db) = crate::t3code::db_path(path) {
+        if crate::t3code::looks_like_t3(&db) {
+            return found(SourceKind::T3Code);
+        }
+    }
     let lower = path.to_string_lossy().to_ascii_lowercase();
 
     // A lone file.

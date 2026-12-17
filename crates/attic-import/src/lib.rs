@@ -15,11 +15,14 @@ use std::path::{Path, PathBuf};
 
 use attic_core::{Source, SourceError, SourceKind};
 
+pub mod antigravity;
 pub mod chatgpt;
 pub mod claude;
 pub mod claude_code;
 pub mod codex;
 pub mod gemini;
+pub mod proto;
+pub mod t3code;
 mod util;
 
 /// What [`detect`] found at a path.
@@ -43,6 +46,8 @@ pub fn open(path: &Path) -> Result<Box<dyn Source>, SourceError> {
         SourceKind::Gemini => Box::new(gemini::GeminiTakeout::open(&d.path)?),
         SourceKind::ClaudeCode => Box::new(claude_code::ClaudeCodeHistory::open(&d.path)?),
         SourceKind::Codex => Box::new(codex::CodexHistory::open(&d.path)?),
+        SourceKind::Antigravity => Box::new(antigravity::AntigravityConversation::open(&d.path)?),
+        SourceKind::T3Code => Box::new(t3code::T3CodeHistory::open(&d.path)?),
         other => return Err(SourceError::Parse(format!("no importer for {}", other.as_str()))),
     })
 }
@@ -54,6 +59,8 @@ pub fn default_agent_dirs() -> Vec<Detected> {
         for (kind, rel) in [
             (SourceKind::ClaudeCode, ".claude/projects"),
             (SourceKind::Codex, ".codex/sessions"),
+            (SourceKind::T3Code, ".t3/userdata"),
+            (SourceKind::Antigravity, ".gemini/antigravity/conversations"),
         ] {
             let p = home.join(rel);
             if p.is_dir() {
