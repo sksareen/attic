@@ -1,0 +1,22 @@
+[package]
+name = "attic-bench"
+description = "Synthetic corpus, evaluation and merge gate for Attic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "attic_bench"
+path = "src/lib.rs"
+
+[[bin]]
+name = "attic-bench"
+path = "src/main.rs"
+
+[dependencies]
+attic-core.workspace = true
+attic-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true

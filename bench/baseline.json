@@ -1,0 +1,19 @@
+{
+  "mode": "quick",
+  "conversations": 5000,
+  "messages": 35198,
+  "seed": 42,
+  "fidelity": 100.0,
+  "dupes": 0,
+  "kw_p50_ms": 2.942,
+  "kw_p95_ms": 8.305,
+  "hyb_p50_ms": 9.767,
+  "hyb_p95_ms": 14.845,
+  "ndcg10_kw": 0.5,
+  "ndcg10_hyb": 0.9913,
+  "recall10_kw": 0.5,
+  "recall10_hyb": 1.0,
+  "secrets_leaked": 0,
+  "db_ratio": 5.91,
+  "ingest_s": 1.477
+}
