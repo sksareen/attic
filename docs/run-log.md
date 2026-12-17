@@ -66,3 +66,28 @@ returned the expected hit.
 - Message dedupe hash collapses identical messages that have no timestamp (Spine).
 - ChatGPT, Claude and Gemini exports are parsed whole in memory; stream large files (Importers).
 - `recent` uses an empty-text search; add a store API (Spine). Any command creates `~/.attic` (Surface).
+
+## Phase 3: Live sync, 2026-12-17
+
+| Worker | Model | Tokens | Tool calls | Wall time |
+|---|---|---|---|---|
+| Sync daemon (`attic-sync`, `attic sync`) | Sonnet | 115,282 | 17 | 4m53s |
+| Browser extension (MV3, ChatGPT/Claude/Gemini) | Sonnet | 100,765 | 11 | 3m21s |
+| **Workers total** | | **216,047** | 28 | ran in parallel |
+
+Phase wall time about 9 minutes (03:40 to 03:49 UTC), including the contract doc and integration. Lead (Opus) tokens not measured.
+Running total for workers: 664,712 tokens.
+
+Gate: PASS, unchanged. 67 Rust tests and 13 extension tests pass.
+
+End to end check: ran `attic sync` against a temp home. The extension's own adapters and sender, driven
+from Node with jsdom over the three site fixtures, posted to the daemon (all 200). Dropping two Claude
+Code session files into the watched folder imported them within the 2 s quiet period. `attic sync log`
+showed all five.
+
+### Handed to later swarms
+- Site selectors are from memory, not captured markup: verify on a real browser and save real fixtures (Bench).
+- No initial scan of Downloads: a zip downloaded while the daemon was off is missed (Sync).
+- macOS: Downloads is behind Files and Folders permission, so the daemon may see no events without an error (Sync, App).
+- Extension has no icons; Firefox needs host permissions granted by hand (Launch).
+- Sync log shows the file name, not the title, for agent sessions (Surface).
