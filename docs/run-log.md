@@ -111,3 +111,24 @@ About 5 minutes wall (03:57 to 04:02 UTC). Built from structure dumps taken on V
 
 About 8 minutes wall including the lead's local-time fix. Asked for by Vas while trying the CLI on the Mac.
 85 tests pass. Running total for workers: 982,403 tokens.
+
+## Phase 6: Local embeddings, 2026-12-17 (PR 6)
+
+| Worker | Model | Tokens | Tool calls | Wall time |
+|---|---|---|---|---|
+| Lead only, no workers (small, sequential job) | Opus | not measured | ~45 | ~35m |
+
+Ran in a cloud environment that allows Hugging Face. Wall time 03:48 to about 04:23 UTC, including a
+three-way model bake-off (~6 minutes of CPU). Worker token total unchanged: 982,403.
+
+Replaced the hash stand-in with bge-small-en-v1.5 (int8 ONNX, 34 MB) behind the `Embedder` trait,
+added `attic model pull` / `attic model status`, and a 40-query paraphrase check (`attic-bench semantic`):
+nDCG@10 hybrid 0.657 with the model vs 0.010 with the stand-in. Gate PASS unchanged (the gate keeps the
+stand-in so CI needs no download; the new `semantic` CI job pulls the model and requires >= 0.6).
+See docs/embeddings.md.
+
+### Handed to later swarms
+- Only the first 512 tokens of a conversation are embedded; chunk long ones (Search).
+- First `attic model pull` on a big vault embeds ~40 conversations/s on 4 CPU cores; show progress (Surface).
+- Semantic-only hits have an empty snippet; pick the best-matching message (Search).
+- English-only model (Search).

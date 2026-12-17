@@ -12,6 +12,8 @@ your machine, and an MCP server lets your own agents search them.
 - A SQLite vault with keyword search (FTS5) and hybrid search. The embedding
   step sits behind an `Embedder` trait, so models can be swapped.
 - Secret redaction, applied before anything is written.
+- Search by meaning with a small local model (`attic model pull`, 34 MB, runs on
+  your machine). See [docs/embeddings.md](docs/embeddings.md).
 - A benchmark tool (`attic-bench`) and a merge gate that blocks regressions in
   headline metrics.
 
@@ -22,7 +24,6 @@ your machine, and an MCP server lets your own agents search them.
 - A browser extension for live sync (first version in [`extension/`](extension/README.md)).
 - The `attic` command line tool.
 - An MCP server so agents can query your vault.
-- A local embedding model.
 - A desktop app built with Tauri.
 
 ## Privacy
