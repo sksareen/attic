@@ -295,6 +295,8 @@ fn import(paths: Vec<PathBuf>, json: bool) -> Result<()> {
                 "messages_added": s.messages_added,
                 "messages_already_in_vault": s.messages_seen - s.messages_added,
                 "secrets_redacted": s.secrets_redacted,
+                "keys_redacted": s.keys_redacted,
+                "tokens_hidden": s.tokens_hidden,
             })),
             Err(e) => {
                 failed += 1;
@@ -402,7 +404,12 @@ fn stats(json: bool) -> Result<()> {
     if json {
         print_json(&stats_json(&s, Some(bytes)));
     } else {
-        print_stats(&Ui::detect(), &s, bytes);
+        print_stats(
+            &Ui::detect(),
+            &s,
+            bytes,
+            store.embedder_name() == Some(BGE_SMALL.name),
+        );
     }
     Ok(())
 }

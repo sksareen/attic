@@ -30,6 +30,10 @@ pub struct IngestStats {
     pub messages_seen: usize,
     pub messages_added: usize,
     pub secrets_redacted: usize,
+    /// Distinct real key shapes (OpenAI, GitHub, AWS…) newly redacted, per conversation.
+    pub keys_redacted: usize,
+    /// Random-looking tokens redacted (distinct per conversation).
+    pub tokens_hidden: usize,
 }
 
 impl IngestStats {
@@ -39,6 +43,8 @@ impl IngestStats {
         self.messages_seen += o.messages_seen;
         self.messages_added += o.messages_added;
         self.secrets_redacted += o.secrets_redacted;
+        self.keys_redacted += o.keys_redacted;
+        self.tokens_hidden += o.tokens_hidden;
     }
 }
 
@@ -201,11 +207,9 @@ impl Store {
 
         let title = redact(&conv.title);
         stats.secrets_redacted += title.count;
-        let mut sightings: Vec<(i64, attic_core::redact::Found, Option<i64>)> = title
-            .found
-            .iter()
-            .map(|f| (-1, f.clone(), Some(conv.updated_at)))
-            .collect();
+        // Distinct secrets newly redacted from messages: fingerprint -> real key shape.
+        let mut fresh: HashMap<String, bool> = HashMap::new();
+        let mut sightings: Vec<(i64, attic_core::redact::Found, Option<i64>)> = Vec::new();
 
         let existing: Option<(i64, String)> = tx
             .query_row(
@@ -278,6 +282,7 @@ impl Store {
                 if n > 0 {
                     stats.messages_added += 1;
                     stats.secrets_redacted += r.count;
+                    fresh.extend(r.found.iter().map(|f| (f.fingerprint.clone(), f.is_known_kind())));
                     sightings.extend(r.found.into_iter().map(|f| (seq, f, m.created_at)));
                     seq += 1;
                 } else if !r.found.is_empty() {
@@ -295,6 +300,17 @@ impl Store {
             }
         }
 
+        // Titles are usually made from the first message, often cut short, so their
+        // secrets repeat (or truncate) the message's. Count a title's only when no
+        // message had any.
+        if sightings.is_empty() {
+            for f in &title.found {
+                fresh.insert(f.fingerprint.clone(), f.is_known_kind());
+                sightings.push((-1, f.clone(), Some(conv.updated_at)));
+            }
+        }
+        stats.keys_redacted = fresh.values().filter(|k| **k).count();
+        stats.tokens_hidden = fresh.len() - stats.keys_redacted;
         {
             let mut ins = tx.prepare_cached(
                 "INSERT OR IGNORE INTO secret_sightings (conversation_id, seq, kind, fingerprint, hint, seen_at)

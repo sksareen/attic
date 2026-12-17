@@ -136,7 +136,7 @@ pub fn print_conversation(ui: &Ui, id: &str, c: &Conversation) {
     println!();
 }
 
-pub fn print_stats(ui: &Ui, s: &VaultStats, bytes: u64) {
+pub fn print_stats(ui: &Ui, s: &VaultStats, bytes: u64, local_model: bool) {
     println!();
     println!(
         "  {}",
@@ -162,11 +162,18 @@ pub fn print_stats(ui: &Ui, s: &VaultStats, bytes: u64) {
         );
     }
     println!();
-    println!(
-        "  {}  {}",
-        ui.dim("Embedded"),
-        format_args!("{} ready for meaning search", s.embedded)
-    );
+    if local_model {
+        println!(
+            "  {}  {}",
+            ui.dim("Meaning search"),
+            format_args!("{} conversations ready", s.embedded)
+        );
+    } else {
+        println!(
+            "  {}  off · `attic model pull` turns it on (34 MB, runs locally)",
+            ui.dim("Meaning search")
+        );
+    }
     println!();
 }
 
@@ -183,7 +190,7 @@ pub fn print_import(ui: &Ui, notes: &[String], targets: &[PathBuf], results: &[V
     };
     let kw = results.iter().map(|r| width(&name(r))).max().unwrap_or(0);
     let fw = targets.iter().map(|p| width(&file_name(p))).max().unwrap_or(0);
-    let (mut convs, mut msgs, mut seen, mut red) = (0, 0, 0, 0);
+    let (mut convs, mut msgs, mut seen, mut red) = (0, 0, 0, (0, 0));
     let num = |r: &Value, k: &str| r[k].as_u64().unwrap_or(0) as usize;
     for (r, p) in results.iter().zip(targets) {
         if let Some(e) = r.get("error").and_then(Value::as_str) {
@@ -191,8 +198,10 @@ pub fn print_import(ui: &Ui, notes: &[String], targets: &[PathBuf], results: &[V
             continue;
         }
         let (c, m) = (num(r, "conversations_added"), num(r, "messages_added"));
-        let (s, x) = (num(r, "messages_already_in_vault"), num(r, "secrets_redacted"));
-        (convs, msgs, seen, red) = (convs + c, msgs + m, seen + s, red + x);
+        let s = num(r, "messages_already_in_vault");
+        let x = (num(r, "keys_redacted"), num(r, "tokens_hidden"));
+        (convs, msgs, seen) = (convs + c, msgs + m, seen + s);
+        red = (red.0 + x.0, red.1 + x.1);
         println!(
             "  {} {}  {}  {}{}",
             ui.good("✓"),
@@ -225,16 +234,20 @@ fn import_summary(c: usize, m: usize) -> String {
     )
 }
 
-fn import_note(ui: &Ui, seen: usize, redacted: usize) -> String {
+/// `(keys, tokens)`: real key shapes, and random-looking tokens.
+fn import_note(ui: &Ui, seen: usize, (keys, tokens): (usize, usize)) -> String {
     let mut parts = Vec::new();
     if seen > 0 {
         parts.push(format!("{seen} already saved"));
     }
-    if redacted > 0 {
+    if keys > 0 {
         parts.push(format!(
-            "{}, see `attic secrets`",
-            count(redacted, "secret redacted", "secrets redacted")
+            "{} redacted, see `attic secrets`",
+            count(keys, "key", "keys")
         ));
+    }
+    if tokens > 0 {
+        parts.push(count(tokens, "random token hidden", "random tokens hidden"));
     }
     if parts.is_empty() {
         String::new()
@@ -245,60 +258,96 @@ fn import_note(ui: &Ui, seen: usize, redacted: usize) -> String {
 
 pub fn print_secrets(ui: &Ui, rep: &[SecretReport], all: bool, conversations: i64) {
     println!();
-    let shown: Vec<&SecretReport> = rep.iter().filter(|r| all || r.known_kind).collect();
-    let hidden = rep.len() - shown.len();
-    if shown.is_empty() {
-        if conversations == 0 {
-            println!("  The vault is empty. Try `attic import` first.");
-        } else {
+    let keys: Vec<&SecretReport> = rep.iter().filter(|r| r.known_kind).collect();
+    let random: Vec<&SecretReport> = rep.iter().filter(|r| !r.known_kind).collect();
+    let chats = |list: &[&SecretReport]| {
+        list.iter()
+            .flat_map(|r| r.chats.iter().map(|c| c.short_id.as_str()))
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+    };
+    if conversations == 0 {
+        println!("  The vault is empty. Try `attic import` first.");
+        println!();
+        return;
+    }
+    if keys.is_empty() {
+        println!(
+            "  {} {}",
+            ui.good("✓"),
+            ui.bold("No API keys or tokens found in your chats.")
+        );
+    } else {
+        println!(
+            "  {} {}",
+            ui.bold(&format!(
+                "{} pasted into {}",
+                count(keys.len(), "key", "keys"),
+                count(chats(&keys), "chat", "chats")
+            )),
+            ui.dim("· rotate these")
+        );
+        println!();
+        print_secret_groups(ui, &keys, true);
+    }
+    if !random.is_empty() {
+        if all {
+            println!();
             println!(
                 "  {} {}",
-                ui.good("✓"),
-                ui.bold("No API keys or tokens found in your chats.")
+                ui.bold(&format!(
+                    "{} in {}",
+                    count(random.len(), "random-looking token", "random-looking tokens"),
+                    count(chats(&random), "chat", "chats")
+                )),
+                ui.dim("· usually ids or hashes; rotate any you recognize as a password or key")
             );
-        }
-        if hidden > 0 {
+            println!();
+            print_secret_groups(ui, &random, false);
+        } else {
+            if keys.is_empty() {
+                println!();
+            }
             println!(
                 "  {}",
                 ui.dim(&format!(
-                    "{} that might be keys or might be ids; see them with --all.",
-                    count(hidden, "random-looking token", "random-looking tokens")
+                    "Also hid {} (usually ids, not keys). See them with --all.",
+                    count(random.len(), "random-looking token", "random-looking tokens")
                 ))
             );
         }
+    }
+    if keys.is_empty() {
         println!(
             "  {}",
             ui.dim("Chats imported by older versions are checked when you run `attic import` again.")
         );
-        println!();
-        return;
+    } else {
+        println!(
+            "  {}",
+            ui.dim("Attic stored none of these, only [REDACTED]. Open a chat with `attic show <id>`.")
+        );
     }
-    let chats: std::collections::HashSet<&str> = shown
-        .iter()
-        .flat_map(|r| r.chats.iter().map(|c| c.short_id.as_str()))
-        .collect();
-    println!(
-        "  {} {}",
-        ui.bold(&format!(
-            "{} pasted into {}",
-            count(shown.len(), "secret", "secrets"),
-            count(chats.len(), "chat", "chats")
-        )),
-        ui.dim("· rotate these")
-    );
     println!();
-    let kw = shown.iter().map(|r| width(&r.kind)).max().unwrap_or(0);
-    let hw = shown.iter().map(|r| width(&r.hint)).max().unwrap_or(0);
-    let cw = shown
+}
+
+fn print_secret_groups(ui: &Ui, list: &[&SecretReport], loud: bool) {
+    let kw = list.iter().map(|r| width(&r.kind)).max().unwrap_or(0);
+    let hw = list.iter().map(|r| width(&r.hint)).max().unwrap_or(0);
+    let cw = list
         .iter()
         .map(|r| width(&count(r.chats.len(), "chat", "chats")))
         .max()
         .unwrap_or(0);
-    for r in &shown {
+    for (i, r) in list.iter().enumerate() {
+        if i > 0 {
+            println!();
+        }
         let last = r.last_seen.map(local_date).unwrap_or_default();
+        let kind = pad(&r.kind, kw);
         println!(
             "  {}  {}  {}  {}",
-            ui.warn(&pad(&r.kind, kw)),
+            if loud { ui.warn(&kind) } else { kind },
             pad(&r.hint, hw),
             pad(&count(r.chats.len(), "chat", "chats"), cw),
             ui.dim(&format!("last seen {last}")),
@@ -334,21 +383,7 @@ pub fn print_secrets(ui: &Ui, rep: &[SecretReport], all: bool, conversations: i6
         if r.chats.len() > MAX {
             println!("    {}", ui.dim(&format!("and {} more", r.chats.len() - MAX)));
         }
-        println!();
     }
-    if hidden > 0 {
-        println!(
-            "  {}",
-            ui.dim(&format!(
-                "Also {} that might be keys or might be ids; see them with --all.",
-                count(hidden, "random-looking token", "random-looking tokens")
-            ))
-        );
-    }
-    println!(
-        "  {}",
-        ui.dim("Attic stored none of these, only [REDACTED]. Open a chat with `attic show <id>`.")
-    );
     println!();
 }
 
