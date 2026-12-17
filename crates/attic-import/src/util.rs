@@ -145,6 +145,15 @@ pub(crate) fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 
 /// First line of `s`, collapsed whitespace, at most `max` characters.
 pub(crate) fn truncate_title(s: &str, max: usize) -> String {
+    // Titles often come from text that was HTML-escaped, sometimes twice (`&amp;amp;#39;`).
+    let mut s = s.to_string();
+    for _ in 0..3 {
+        let d = decode_entities(&s);
+        if d == s {
+            break;
+        }
+        s = d;
+    }
     let flat: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= max {
         flat
@@ -405,9 +414,55 @@ pub(crate) fn strip_tags(s: &str) -> String {
     out
 }
 
+/// Decode HTML entities (`&amp;`, `&#39;`, `&#x27;`, …).
+pub(crate) fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let decoded = rest.find(';').filter(|&e| e <= 10).and_then(|e| {
+            let ent = &rest[1..e];
+            let ch = match ent {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some(' '),
+                _ => ent.strip_prefix('#').and_then(|n| {
+                    let code = match n.strip_prefix(['x', 'X']) {
+                        Some(h) => u32::from_str_radix(h, 16).ok()?,
+                        None => n.parse().ok()?,
+                    };
+                    char::from_u32(code)
+                }),
+            };
+            ch.map(|c| (c, e + 1))
+        });
+        match decoded {
+            Some((c, used)) => {
+                out.push(c);
+                rest = &rest[used..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod wrapper_tests {
     use super::*;
+
+    #[test]
+    fn titles_decode_entities() {
+        assert_eq!(truncate_title("it&amp;amp;#39;s &lt;ok&gt;", 80), "it's <ok>");
+    }
 
     #[test]
     fn wrapper_only_titles_fall_back_to_inner_text() {

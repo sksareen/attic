@@ -68,6 +68,32 @@ fn looks_like_secret(tok: &str) -> bool {
             .split('/')
             .any(|seg| seg.len() >= 24 && looks_like_secret(seg));
     }
+    // Ids from chat tools and agent logs (`cmsg_01F5…`, `toolu_01…`, `session_…`) are long
+    // and random but not secrets. Real keys with known shapes are caught by RULES first.
+    const ID_PREFIXES: [&str; 14] = [
+        "cmsg_",
+        "session_",
+        "msg_",
+        "toolu_",
+        "srvtoolu_",
+        "req_",
+        "run_",
+        "thread_",
+        "file_",
+        "evt_",
+        "call_",
+        "chatcmpl-",
+        "resp_",
+        "conv_",
+    ];
+    if ID_PREFIXES.iter().any(|p| tok.starts_with(p)) {
+        return false;
+    }
+    // Dash- or underscore-joined words (`-Users-me-Projects-MyApp2`, uuids) are names, not
+    // keys: a secret has at least one long random run.
+    if tok.split(['-', '_']).all(|piece| piece.len() < 16) {
+        return false;
+    }
     if tok.chars().all(|c| c.is_ascii_hexdigit()) {
         return false;
     }
@@ -158,6 +184,14 @@ mod tests {
         ] {
             let r = redact(p);
             assert_eq!(r.count, 0, "{p} -> {}", r.text);
+        }
+        for t in [
+            "link file:///Users/savarsareen/.claude/projects/-Users-savarsareen-Projects-Subtext2/1f0e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b.jsonl",
+            "<cited id=\"cmsg_01F5UvXjNGnVcm5t1QApWrjvDZNGExNqXAojAFCWbXsxui\">",
+            "session_012dQkKTEZvzTaHcQgVMUPYZ and toolu_01AbCdEfGhIjKlMnOpQrStUv",
+        ] {
+            let r = redact(t);
+            assert_eq!(r.count, 0, "{t} -> {}", r.text);
         }
         // A base64 secret with slashes in it is still caught.
         let r = redact("secret Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MEFCQ0RFRg/9xK2mP4qR7sT1vW3yZ5bN8cD0fG== end");
