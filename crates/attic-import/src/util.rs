@@ -312,3 +312,12 @@ pub(crate) fn detect(path: &Path) -> Result<Detected, SourceError> {
         expected()
     )))
 }
+
+/// `8-4-4-4-12` hex stem, as used for Antigravity conversation files.
+pub(crate) fn looks_like_uuid_stem(file_name: &str) -> bool {
+    let stem = file_name.split('.').next().unwrap_or("");
+    let parts: Vec<&str> = stem.split('-').collect();
+    parts.len() == 5
+        && parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12])
+        && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_hexdigit()))
+}

@@ -43,7 +43,7 @@ fn handle(home: &Path, store: &mut Store, job: Job) {
                 crate::jsonl_files(&p, &mut found, 0);
             }
             // An empty folder has nothing to import (and is not an error).
-            if p.is_file() || !found.is_empty() {
+            if p.is_file() || !found.is_empty() || attic_import::detect(&p).is_ok() {
                 import_path(home, store, "agent", &p, None);
             }
         }

@@ -38,17 +38,18 @@ fn with_canonical(p: &Path) -> Vec<PathBuf> {
 }
 
 impl Roots {
-    fn classify(&self, p: &Path) -> Option<Kind> {
-        let ext = p.extension()?.to_string_lossy().to_ascii_lowercase();
-        if ext == "jsonl" && self.agent.iter().any(|r| p.starts_with(r)) {
-            return Some(Kind::Agent);
+    /// The kind of change and the path to act on (for agent files, the file to re-import).
+    fn classify(&self, p: &Path) -> Option<(Kind, PathBuf)> {
+        if self.agent.iter().any(|r| p.starts_with(r)) {
+            return attic_import::reimport_target(p).map(|t| (Kind::Agent, t));
         }
+        let ext = p.extension()?.to_string_lossy().to_ascii_lowercase();
         if (ext == "zip" || ext == "json") && self.downloads.is_some() {
             let parent = p.parent()?;
             let d = self.downloads.as_ref()?;
             let canon = d.canonicalize().ok();
             if parent == d || Some(parent) == canon.as_deref() {
-                return Some(Kind::Download);
+                return Some((Kind::Download, p.to_path_buf()));
             }
         }
         None
@@ -108,7 +109,7 @@ fn debounce(
                     }
                 }
                 for p in paths {
-                    if let Some(kind) = roots.classify(&p) {
+                    if let Some((kind, p)) = roots.classify(&p) {
                         let size = std::fs::metadata(&p).ok().map(|m| m.len());
                         pending.insert(
                             p,

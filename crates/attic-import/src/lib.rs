@@ -63,3 +63,33 @@ pub fn default_agent_dirs() -> Vec<Detected> {
     }
     out
 }
+
+/// For a file that changed under a watched agent folder, the path to re-import, if any.
+/// Used by `attic sync`. Paths only: no file reads, so it is cheap to call per event.
+/// - Claude Code / Codex: the `.jsonl` session file itself.
+/// - T3 Code: `statev2.sqlite` (also when only its `-wal` or `-shm` changed).
+/// - Antigravity: the conversation's `<uuid>.db` (also for its `-wal`) or an older `<uuid>.pb`.
+pub fn reimport_target(changed: &Path) -> Option<PathBuf> {
+    let name = changed.file_name()?.to_str()?;
+    let base = name
+        .strip_suffix("-wal")
+        .or_else(|| name.strip_suffix("-shm"))
+        .or_else(|| name.strip_suffix("-journal"))
+        .unwrap_or(name);
+    let target = changed.with_file_name(base);
+    let ext = Path::new(base)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let in_antigravity = changed
+        .parent()
+        .and_then(|p| p.file_name())
+        .is_some_and(|n| n == "conversations")
+        && changed.components().any(|c| c.as_os_str() == "antigravity");
+    match ext.as_str() {
+        "jsonl" if base == name => Some(target),
+        "sqlite" if base == "statev2.sqlite" => Some(target),
+        "db" | "pb" if in_antigravity && util::looks_like_uuid_stem(base) => Some(target),
+        _ => None,
+    }
+}
