@@ -1,0 +1,15 @@
+[package]
+name = "attic-core"
+description = "Data model, source trait and redaction for Attic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+once_cell.workspace = true
