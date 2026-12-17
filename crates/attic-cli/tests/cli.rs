@@ -75,9 +75,10 @@ fn search_output_is_plain_when_piped() {
     assert!(ok);
     assert!(out.contains(&id), "{out}");
     assert!(out.contains("Choosing SQLite journal mode"));
-    assert!(out.contains('['), "brackets mark matches: {out}");
+    assert!(out.contains("**"), "matches are bold-marked: {out}");
+    assert!(!out.contains("score"), "{out}");
     assert!(!out.contains('\u{2}') && !out.contains('\x1b'));
-    assert!(out.contains(" hits · "), "{out}");
+    assert!(out.contains(" for \"sqlite wal\" · "), "{out}");
 }
 
 #[test]
@@ -109,6 +110,13 @@ fn semantic_query_runs() {
 #[test]
 fn show_markdown_and_json() {
     let (home, id) = vault();
+    let (plain, _, ok) = run(&home, &["show", &id]);
+    assert!(ok);
+    assert!(
+        plain.contains("Choosing SQLite journal mode") && plain.contains("\nYou\n  Should I use WAL"),
+        "{plain}"
+    );
+    assert!(!plain.contains("**you**") && !plain.contains('\x1b'), "{plain}");
     let (md, _, ok) = run(&home, &["show", &id, "--md"]);
     assert!(ok);
     assert!(md.starts_with("# Choosing SQLite journal mode\n"), "{md}");
@@ -141,7 +149,7 @@ fn recent_stats_doctor() {
 
     let (out, _, ok) = run(&home, &["doctor"]);
     assert!(ok);
-    assert!(out.contains("stand-in") && out.contains("no outbound requests") && out.contains("schema"));
+    assert!(out.contains("stand-in") && out.contains("no outbound requests") && out.contains("Schema"));
     let (out, _, _) = run(&home, &["doctor", "--json"]);
     assert!(serde_json::from_str::<Value>(&out).unwrap()["schema_version"].is_number());
 }

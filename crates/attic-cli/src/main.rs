@@ -3,8 +3,9 @@
 mod fmt;
 mod mcp;
 mod sync;
+mod ui;
+mod views;
 
-use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -13,6 +14,8 @@ use clap::{Parser, Subcommand};
 use serde_json::{json, Value};
 
 use fmt::Marks;
+use ui::Ui;
+use views::*;
 
 #[derive(Parser)]
 #[command(
@@ -45,7 +48,7 @@ enum Cmd {
     /// Print one conversation
     Show {
         id: String,
-        /// Clean Markdown
+        /// Print clean Markdown instead of the terminal view
         #[arg(long, conflicts_with = "json")]
         md: bool,
         #[arg(long)]
@@ -141,7 +144,7 @@ fn run() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::Import { paths, json } => import(paths, json),
         Cmd::Search { query, limit, json } => search(&query.join(" "), limit, json),
-        Cmd::Show { id, md: _, json } => show(&id, json),
+        Cmd::Show { id, md, json } => show(&id, md, json),
         Cmd::Recent { from, limit, json } => recent(from, limit, json),
         Cmd::Stats { json } => stats(json),
         Cmd::Doctor { json } => doctor(json),
@@ -205,24 +208,7 @@ fn import(paths: Vec<PathBuf>, json: bool) -> Result<()> {
     if json {
         print_json(&json!({"notes": notes, "results": results}));
     } else {
-        for n in &notes {
-            println!("{n}");
-        }
-        for r in &results {
-            let path = r["path"].as_str().unwrap_or("");
-            if let Some(e) = r.get("error") {
-                println!("{path}: failed: {}", e.as_str().unwrap_or(""));
-            } else {
-                println!(
-                    "{path} ({}): +{} conversations, +{} messages, {} already in vault, {} secrets redacted",
-                    r["source"].as_str().unwrap_or(""),
-                    r["conversations_added"],
-                    r["messages_added"],
-                    r["messages_already_in_vault"],
-                    r["secrets_redacted"],
-                );
-            }
-        }
+        print_import(&Ui::detect(), &notes, &targets, &results);
     }
     if failed > 0 {
         bail!("{failed} of {} paths could not be imported", targets.len());
@@ -258,43 +244,21 @@ fn search(text: &str, limit: usize, json: bool) -> Result<()> {
         print_json(&json!({"hits": v, "count": hits.len(), "ms": ms}));
         return Ok(());
     }
-    let marks = if std::io::stdout().is_terminal() {
-        Marks::Ansi
-    } else {
-        Marks::Brackets
-    };
-    for h in &hits {
-        println!(
-            "{}  {}  {}  {:.2}",
-            h.source.as_str(),
-            fmt::date(h.updated_at),
-            h.short_id,
-            h.score
-        );
-        println!(
-            "  {}",
-            if h.title.is_empty() {
-                "(untitled)"
-            } else {
-                &h.title
-            }
-        );
-        println!("  {}\n", fmt::snippet(&h.snippet, marks));
-    }
-    println!("{} hits · {:.0} ms", hits.len(), ms);
+    print_search(&Ui::detect(), text, &hits, ms);
     Ok(())
 }
 
-fn show(id: &str, json: bool) -> Result<()> {
+fn show(id: &str, md: bool, json: bool) -> Result<()> {
     let (store, _) = open_store()?;
     let sc = store.get(id.trim()).map_err(|e| anyhow!("{e}"))?.ok_or_else(|| {
         anyhow!("no conversation with id '{id}' (find ids with `attic search` or `attic recent`)")
     })?;
     if json {
         print_json(&fmt::conversation_json(&sc.short_id, &sc.conversation));
-    } else {
-        // Markdown is the readable form for both --md and the default.
+    } else if md {
         print!("{}", fmt::markdown(&sc.short_id, &sc.conversation));
+    } else {
+        print_conversation(&Ui::detect(), &sc.short_id, &sc.conversation);
     }
     Ok(())
 }
@@ -311,18 +275,7 @@ fn recent(from: Option<String>, limit: usize, json: bool) -> Result<()> {
             .collect();
         print_json(&Value::Array(v));
     } else {
-        for h in &hits {
-            println!(
-                "{}  {}  {}  {}",
-                fmt::date(h.updated_at),
-                h.source.as_str(),
-                h.short_id,
-                h.title
-            );
-        }
-        if hits.is_empty() {
-            println!("vault is empty; try `attic import`");
-        }
+        print_recent(&Ui::detect(), &hits);
     }
     Ok(())
 }
@@ -334,13 +287,7 @@ fn stats(json: bool) -> Result<()> {
     if json {
         print_json(&stats_json(&s, Some(bytes)));
     } else {
-        println!("conversations  {}", s.conversations);
-        for (k, n) in &s.by_source {
-            println!("  {k:<12} {n}");
-        }
-        println!("messages       {}", s.messages);
-        println!("embedded       {}", s.embedded);
-        println!("db size        {}", fmt::human_bytes(bytes));
+        print_stats(&Ui::detect(), &s, bytes);
     }
     Ok(())
 }
@@ -351,7 +298,7 @@ fn doctor(json: bool) -> Result<()> {
     let schema = store.schema_version().map_err(|e| anyhow!("{e}"))?;
     let bytes = db_bytes(&path);
     let dirs = attic_import::default_agent_dirs();
-    let embedder = "hash-embedder (stand-in until a local model ships; matches shared words, not meaning)";
+    let embedder = views::EMBEDDER;
     if json {
         print_json(&json!({
             "vault": path.display().to_string(),
@@ -365,20 +312,7 @@ fn doctor(json: bool) -> Result<()> {
             "agent_dirs": dirs.iter().map(|d| json!({"source": d.kind.as_str(), "path": d.path.display().to_string()})).collect::<Vec<_>>(),
         }));
     } else {
-        println!("vault      {} ({})", path.display(), fmt::human_bytes(bytes));
-        println!("schema     v{schema}");
-        println!(
-            "contents   {} conversations, {} messages, {} embedded",
-            s.conversations, s.messages, s.embedded
-        );
-        println!("embedder   {embedder}");
-        println!("network    attic makes no outbound requests");
-        if dirs.is_empty() {
-            println!("agents     no Claude Code or Codex history found on this machine");
-        }
-        for d in &dirs {
-            println!("agents     {}: {}", d.kind.as_str(), d.path.display());
-        }
+        print_doctor(&Ui::detect(), &path, bytes, schema, &s, &dirs);
     }
     Ok(())
 }

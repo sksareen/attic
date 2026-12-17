@@ -8,6 +8,8 @@ use attic_sync::{Shutdown, SyncConfig, DEFAULT_PORT};
 use clap::{Args, Subcommand};
 use serde_json::Value;
 
+use crate::ui::{count, pad, source_name, tilde, width, Ui};
+
 #[derive(Args)]
 pub struct SyncArgs {
     #[command(subcommand)]
@@ -40,7 +42,21 @@ enum SyncSub {
 pub fn run(args: SyncArgs, home: PathBuf) -> Result<()> {
     match args.sub {
         Some(SyncSub::Token) => {
-            println!("{}", attic_sync::load_or_create_token(&home)?);
+            let token = attic_sync::load_or_create_token(&home)?;
+            let ui = Ui::detect();
+            if ui.color {
+                println!();
+                print!("{}", ui.kv(&[("Token", ui.bold(&token))], 2));
+                println!();
+                println!(
+                    "  {}",
+                    ui.dim("Paste it into the browser extension's options page.")
+                );
+                println!();
+            } else {
+                // Bare value so `$(attic sync token)` keeps working.
+                println!("{token}");
+            }
             Ok(())
         }
         Some(SyncSub::Log { n, follow }) => log(&home, n, follow),
@@ -55,22 +71,45 @@ fn daemon(port: u16, downloads: Option<PathBuf>, no_downloads: bool, home: PathB
         downloads.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Downloads")))
     };
     let agent_dirs = attic_import::default_agent_dirs();
-    println!("attic sync");
+    let ui = Ui::detect();
+    let mut rows: Vec<(&str, String)> = Vec::new();
     if agent_dirs.is_empty() {
-        println!("  agents     none found (~/.claude/projects, ~/.codex/sessions)");
+        rows.push((
+            "Agents",
+            "none found (~/.claude/projects, ~/.codex/sessions)".into(),
+        ));
     }
     for d in &agent_dirs {
-        println!("  agents     {} ({})", d.path.display(), d.kind.as_str());
+        rows.push((
+            "Agents",
+            format!("{}  {}", source_name(d.kind.as_str()), tilde(&d.path)),
+        ));
     }
-    match &downloads {
-        Some(d) if d.is_dir() => println!("  downloads  {}", d.display()),
-        Some(d) => println!("  downloads  {} (missing, not watched)", d.display()),
-        None => println!("  downloads  off"),
-    }
-    println!("  endpoint   http://127.0.0.1:{port}");
-    println!("  token      {}", attic_sync::token_path(&home).display());
-    println!("  log        {}", attic_sync::log_path(&home).display());
-    println!("Ctrl-C to stop.");
+    rows.push((
+        "Downloads",
+        match &downloads {
+            Some(d) if d.is_dir() => tilde(d),
+            Some(d) => format!("{} (missing, not watched)", tilde(d)),
+            None => "off".to_string(),
+        },
+    ));
+    rows.push((
+        "Endpoint",
+        format!("http://127.0.0.1:{port}  (browser extension)"),
+    ));
+    rows.push(("Token", tilde(&attic_sync::token_path(&home))));
+    rows.push(("Log", tilde(&attic_sync::log_path(&home))));
+    println!();
+    println!(
+        "  {}  {}",
+        ui.bold("attic sync"),
+        ui.dim("keeping your vault current")
+    );
+    println!();
+    print!("{}", ui.kv(&rows, 2));
+    println!();
+    println!("  {}", ui.dim("Watching for new chats. Press Ctrl-C to stop."));
+    println!();
 
     let cfg = SyncConfig {
         home,
@@ -100,24 +139,37 @@ fn daemon(port: u16, downloads: Option<PathBuf>, no_downloads: bool, home: PathB
         .join()
         .map_err(|_| anyhow!("sync thread panicked"))?
         .map_err(|e| anyhow!("{e}"))?;
-    println!("stopped.");
+    println!("  Stopped.\n");
     Ok(())
 }
 
-fn render(v: &Value) -> String {
-    let ts = v["ts"].as_i64().unwrap_or(0);
-    let secs = ts / 1000;
-    let hhmm = format!("{:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60);
-    let src = v["source"].as_str().unwrap_or("");
+fn hhmm(v: &Value) -> String {
+    let secs = v["ts"].as_i64().unwrap_or(0) / 1000;
+    format!("{:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60)
+}
+
+fn render(v: &Value, ui: &Ui, sw: usize) -> String {
     let what = v["title"]
         .as_str()
         .or_else(|| v["path_or_id"].as_str())
         .unwrap_or("");
     if let Some(e) = v["error"].as_str() {
-        return format!("{hhmm}  error  {what}: {e}");
+        return format!("  {}  {}  {what}: {e}", ui.dim(&hhmm(v)), ui.warn("error"));
     }
-    let n = v["messages"].as_u64().unwrap_or(0);
-    format!("{hhmm}  +{n} msgs  {src}  {what}")
+    let n = v["messages"].as_u64().unwrap_or(0) as usize;
+    format!(
+        "  {}  {}  {}  {what}",
+        ui.dim(&hhmm(v)),
+        pad(&format!("+{}", count(n, "msg", "msgs")), 8),
+        pad(&source_name(v["source"].as_str().unwrap_or("")), sw),
+    )
+}
+
+fn source_w(rows: &[Value]) -> usize {
+    rows.iter()
+        .map(|v| width(&source_name(v["source"].as_str().unwrap_or(""))))
+        .max()
+        .unwrap_or(0)
 }
 
 fn log(home: &std::path::Path, n: usize, follow: bool) -> Result<()> {
@@ -125,18 +177,28 @@ fn log(home: &std::path::Path, n: usize, follow: bool) -> Result<()> {
     if !follow && !path.exists() {
         bail!("no sync log yet at {}", path.display());
     }
+    let ui = Ui::detect();
     let mut total_seen = 0usize;
     let mut first = true;
     loop {
         let all = attic_sync::read_tail(home, usize::MAX);
-        if first {
-            for v in all.iter().skip(all.len().saturating_sub(n)) {
-                println!("{}", render(v));
-            }
+        let rows: &[Value] = if first {
+            &all[all.len().saturating_sub(n)..]
         } else {
-            for v in all.iter().skip(total_seen) {
-                println!("{}", render(v));
+            &all[total_seen.min(all.len())..]
+        };
+        if first {
+            println!();
+            if rows.is_empty() {
+                println!("  {}", ui.dim("Nothing synced yet."));
             }
+        }
+        let sw = source_w(rows);
+        for v in rows {
+            println!("{}", render(v, &ui, sw));
+        }
+        if first && !follow {
+            println!();
         }
         first = false;
         total_seen = all.len();

@@ -1,0 +1,284 @@
+//! Human-facing renderings of each command's output.
+
+use std::path::{Path, PathBuf};
+
+use attic_core::{Conversation, Role};
+use attic_import::Detected;
+use attic_store::{Hit, VaultStats};
+use serde_json::Value;
+
+use crate::fmt::human_bytes;
+use crate::ui::*;
+
+pub const EMBEDDER: &str =
+    "hash-embedder (stand-in until a local model ships; matches shared words, not meaning)";
+
+fn title_or(t: &str) -> &str {
+    if t.trim().is_empty() {
+        "(untitled)"
+    } else {
+        t
+    }
+}
+
+pub fn print_recent(ui: &Ui, hits: &[Hit]) {
+    println!();
+    if hits.is_empty() {
+        println!("  The vault is empty. Try `attic import` to add your chats.");
+        println!();
+        return;
+    }
+    println!(
+        "  {}  {}",
+        ui.bold("Recent conversations"),
+        ui.dim(&hits.len().to_string())
+    );
+    println!();
+    let now = now_ms();
+    let dates: Vec<String> = hits.iter().map(|h| friendly_date(h.updated_at, now)).collect();
+    let names: Vec<String> = hits.iter().map(|h| source_name(h.source.as_str())).collect();
+    let dw = dates.iter().map(|d| width(d)).max().unwrap_or(0);
+    let nw = names.iter().map(|n| width(n)).max().unwrap_or(0);
+    let iw = hits.iter().map(|h| width(&h.short_id)).max().unwrap_or(0);
+    let dot_w = if ui.color { 2 } else { 0 };
+    let fixed = 2 + dw + 2 + dot_w + nw + 2 + 2 + iw;
+    let avail = ui.width.saturating_sub(fixed).max(12);
+    let titles: Vec<String> = hits.iter().map(|h| truncate(title_or(&h.title), avail)).collect();
+    let tw = titles.iter().map(|t| width(t)).max().unwrap_or(0);
+    for (i, h) in hits.iter().enumerate() {
+        println!(
+            "  {}  {}{}  {}  {}",
+            ui.dim(&pad(&dates[i], dw)),
+            ui.dot(h.source.as_str()),
+            pad(&names[i], nw),
+            pad(&titles[i], tw),
+            ui.dim(&h.short_id),
+        );
+    }
+    println!();
+}
+
+pub fn print_search(ui: &Ui, query: &str, hits: &[Hit], ms: f64) {
+    println!();
+    let took = ui.dim(&format!("· {ms:.0} ms"));
+    if hits.is_empty() {
+        println!("  {} {took}", ui.bold(&format!("No results for \"{query}\"")));
+        println!();
+        println!(
+            "  {}",
+            ui.dim("Tip: try fewer words, ~word for meaning search, or from:claude to filter.")
+        );
+        println!();
+        return;
+    }
+    println!(
+        "  {} {took}",
+        ui.bold(&format!(
+            "{} for \"{query}\"",
+            count(hits.len(), "result", "results")
+        ))
+    );
+    println!();
+    let now = now_ms();
+    let nw = hits.len().to_string().len();
+    let indent = " ".repeat(2 + nw + 2);
+    for (i, h) in hits.iter().enumerate() {
+        println!(
+            "  {}  {}",
+            ui.dim(&rpad(&(i + 1).to_string(), nw)),
+            ui.bold(&truncate(title_or(&h.title), ui.width.saturating_sub(4 + nw)))
+        );
+        println!(
+            "{indent}{}{}",
+            ui.dot(h.source.as_str()),
+            ui.dim(&format!(
+                "{} · {} · {}",
+                source_name(h.source.as_str()),
+                friendly_date(h.updated_at, now),
+                h.short_id
+            ))
+        );
+        println!(
+            "{indent}{}",
+            ui.snippet(&h.snippet, ui.width.saturating_sub(indent.len()))
+        );
+        println!();
+    }
+}
+
+pub fn print_conversation(ui: &Ui, id: &str, c: &Conversation) {
+    let w = ui.width.min(100);
+    println!();
+    println!("{}", ui.bold(title_or(&c.title)));
+    let mut meta = vec![source_name(c.source.as_str())];
+    if let Some(m) = &c.model {
+        meta.push(m.clone());
+    }
+    meta.push(friendly_date(c.created_at, now_ms()));
+    meta.push(id.to_string());
+    println!("{}{}", ui.dot(c.source.as_str()), ui.dim(&meta.join(" · ")));
+    for m in &c.messages {
+        println!();
+        let label = match m.role {
+            Role::User => ui.accent("You"),
+            Role::Assistant => ui.good("Assistant"),
+            other => ui.dim(other.as_str()),
+        };
+        println!("{label}");
+        for line in wrap_text(&m.text, w.saturating_sub(2)) {
+            if line.is_empty() {
+                println!();
+            } else {
+                println!("  {line}");
+            }
+        }
+    }
+    println!();
+}
+
+pub fn print_stats(ui: &Ui, s: &VaultStats, bytes: u64) {
+    println!();
+    println!(
+        "  {}",
+        ui.bold(&format!(
+            "{} · {} · {}",
+            count(s.conversations as usize, "conversation", "conversations"),
+            count(s.messages as usize, "message", "messages"),
+            human_bytes(bytes)
+        ))
+    );
+    println!();
+    let names: Vec<String> = s.by_source.iter().map(|(k, _)| source_name(k)).collect();
+    let nw = names.iter().map(|n| width(n)).max().unwrap_or(0);
+    let top = s.by_source.iter().map(|(_, n)| *n).max().unwrap_or(0);
+    let cw = top.to_string().len();
+    for ((k, n), name) in s.by_source.iter().zip(&names) {
+        println!(
+            "  {}{}  {}  {}",
+            ui.dot(k),
+            pad(name, nw),
+            rpad(&n.to_string(), cw),
+            ui.dim(&bar(*n, top, 20))
+        );
+    }
+    println!();
+    println!(
+        "  {}  {}",
+        ui.dim("Embedded"),
+        format_args!("{} ready for meaning search", s.embedded)
+    );
+    println!();
+}
+
+pub fn print_import(ui: &Ui, notes: &[String], targets: &[PathBuf], results: &[Value]) {
+    println!();
+    for n in notes {
+        println!("  {}", ui.dim(n));
+    }
+    let name = |r: &Value| {
+        r.get("source")
+            .and_then(Value::as_str)
+            .map(kind_name)
+            .unwrap_or_default()
+    };
+    let kw = results.iter().map(|r| width(&name(r))).max().unwrap_or(0);
+    let fw = targets.iter().map(|p| width(&file_name(p))).max().unwrap_or(0);
+    let (mut convs, mut msgs, mut seen, mut red) = (0, 0, 0, 0);
+    let num = |r: &Value, k: &str| r[k].as_u64().unwrap_or(0) as usize;
+    for (r, p) in results.iter().zip(targets) {
+        if let Some(e) = r.get("error").and_then(Value::as_str) {
+            println!("  {} {}  {e}", ui.warn("✗"), p.display());
+            continue;
+        }
+        let (c, m) = (num(r, "conversations_added"), num(r, "messages_added"));
+        let (s, x) = (num(r, "messages_already_in_vault"), num(r, "secrets_redacted"));
+        (convs, msgs, seen, red) = (convs + c, msgs + m, seen + s, red + x);
+        println!(
+            "  {} {}  {}  {}{}",
+            ui.good("✓"),
+            pad(&name(r), kw),
+            ui.dim(&pad(&file_name(p), fw)),
+            import_summary(c, m),
+            import_note(ui, s, x)
+        );
+    }
+    if results.len() > 1 {
+        println!();
+        println!(
+            "  {}  {}{}",
+            ui.bold("Total"),
+            import_summary(convs, msgs),
+            import_note(ui, seen, red)
+        );
+    }
+    println!();
+}
+
+fn import_summary(c: usize, m: usize) -> String {
+    if c == 0 && m == 0 {
+        return "nothing new".to_string();
+    }
+    format!(
+        "{}, {}",
+        count(c, "new conversation", "new conversations"),
+        count(m, "new message", "new messages")
+    )
+}
+
+fn import_note(ui: &Ui, seen: usize, redacted: usize) -> String {
+    let mut parts = Vec::new();
+    if seen > 0 {
+        parts.push(format!("{seen} already saved"));
+    }
+    if redacted > 0 {
+        parts.push(count(redacted, "secret redacted", "secrets redacted"));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("  {}", ui.dim(&format!("({})", parts.join(", "))))
+    }
+}
+
+pub fn print_doctor(
+    ui: &Ui,
+    path: &Path,
+    bytes: u64,
+    schema: impl std::fmt::Display,
+    s: &VaultStats,
+    dirs: &[Detected],
+) {
+    let mut rows: Vec<(&str, String)> = vec![
+        ("Vault", format!("{} ({})", tilde(path), human_bytes(bytes))),
+        ("Schema", format!("v{schema}")),
+        (
+            "Contents",
+            format!(
+                "{} · {} · {} embedded",
+                count(s.conversations as usize, "conversation", "conversations"),
+                count(s.messages as usize, "message", "messages"),
+                s.embedded
+            ),
+        ),
+        ("Embedder", format!("{EMBEDDER} {}", ui.mark(false))),
+        (
+            "Network",
+            format!("attic makes no outbound requests {}", ui.mark(true)),
+        ),
+    ];
+    if dirs.is_empty() {
+        rows.push((
+            "Agents",
+            "no Claude Code or Codex history found on this machine".to_string(),
+        ));
+    }
+    for d in dirs {
+        rows.push((
+            "Agents",
+            format!("{}: {}", source_name(d.kind.as_str()), tilde(&d.path)),
+        ));
+    }
+    println!();
+    print!("{}", ui.kv(&rows, 2));
+    println!();
+}
