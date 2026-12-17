@@ -75,7 +75,7 @@ fn search_output_is_plain_when_piped() {
     assert!(ok);
     assert!(out.contains(&id), "{out}");
     assert!(out.contains("Choosing SQLite journal mode"));
-    assert!(out.contains("**"), "matches are bold-marked: {out}");
+    assert!(!out.contains("**"), "piped matches are plain text: {out}");
     assert!(!out.contains("score"), "{out}");
     assert!(!out.contains('\u{2}') && !out.contains('\x1b'));
     assert!(out.contains(" for \"sqlite wal\" · "), "{out}");

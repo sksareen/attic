@@ -92,13 +92,13 @@ impl Ui {
     }
 
     /// Render a store snippet (hit markers) flattened and cut to `max` columns.
-    /// Matches are accent-colored on a TTY and `**word**` otherwise.
+    /// Matches are accent-colored on a TTY and plain text otherwise.
     pub fn snippet(&self, s: &str, max: usize) -> String {
         let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut out = String::new();
         let (mut used, mut in_hit, mut cut) = (0, false, false);
-        let open = |out: &mut String| out.push_str(if self.color { "\x1b[1;36m" } else { "**" });
-        let close = |out: &mut String| out.push_str(if self.color { "\x1b[0m" } else { "**" });
+        let open = |out: &mut String| out.push_str(if self.color { "\x1b[1;36m" } else { "" });
+        let close = |out: &mut String| out.push_str(if self.color { "\x1b[0m" } else { "" });
         for c in flat.chars() {
             match c {
                 HIT_START if !in_hit => {
@@ -421,7 +421,7 @@ mod tests {
         assert_eq!(ui.bold("x"), "x");
         assert_eq!(ui.dot("claude"), "");
         let s = format!("a {HIT_START}b{HIT_END} c");
-        assert_eq!(ui.snippet(&s, 80), "a **b** c");
+        assert_eq!(ui.snippet(&s, 80), "a b c");
         let color = Ui {
             color: true,
             width: 80,
@@ -435,7 +435,7 @@ mod tests {
         let ui = Ui::plain(80);
         let s = format!("{HIT_START}alpha{HIT_END} beta gamma delta");
         let out = ui.snippet(&s, 12);
-        assert_eq!(out, "**alpha** beta …");
+        assert_eq!(out, "alpha beta …");
     }
 
     #[test]

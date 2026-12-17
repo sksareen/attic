@@ -9,7 +9,7 @@
 //! Handled (schema v2): one conversation per row of
 //! `orchestration_v2_projection_threads`; `external_id` = `thread_id`; title =
 //! `payload_json.title` (column, then first user message, as fallbacks);
-//! `model` = `"<provider> · <model>"` from `default_provider` and
+//! `model` = the model from
 //! `payload_json.modelSelection.model` (just the model if the provider is
 //! unknown). Messages come from `orchestration_v2_projection_messages`
 //! (`payload_json.text`, ordered by `created_at` then `message_id`); times are
@@ -41,7 +41,7 @@ use attic_core::{Conversation, Message, Role, Source, SourceError, SourceKind};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
-use crate::util::{parse_iso, perr, truncate_title};
+use crate::util::{parse_iso, perr};
 
 pub const DB_NAME: &str = "statev2.sqlite";
 
@@ -297,17 +297,19 @@ fn build(
     let title = if title.trim().is_empty() {
         messages
             .iter()
-            .find(|m| m.role == Role::User)
-            .map(|m| truncate_title(&m.text, 80))
+            .filter(|m| m.role == Role::User)
+            .map(|m| m.text.as_str())
+            .find_map(|t| crate::util::title_from_user_text([t], 80))
             .unwrap_or_default()
     } else {
         title.trim().to_string()
     };
-    let model = match (provider.trim(), model.map(str::trim).filter(|m| !m.is_empty())) {
-        ("", m) => m.map(str::to_string),
-        (p, Some(m)) => Some(format!("{p} \u{b7} {m}")),
-        (p, None) => Some(p.to_string()),
-    };
+    // The model alone; the provider id ("claudeAgent") is noise to a reader.
+    let model = model
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(str::to_string)
+        .or_else(|| Some(provider.trim().to_string()).filter(|p| !p.is_empty()));
     Some(Conversation {
         source: SourceKind::T3Code,
         external_id: id.to_string(),

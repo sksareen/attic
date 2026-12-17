@@ -329,3 +329,67 @@ pub(crate) fn looks_like_uuid_stem(file_name: &str) -> bool {
         && parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12])
         && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_hexdigit()))
 }
+
+/// Text with leading XML-ish wrapper blocks removed (`<command-message>…</command-message>`,
+/// `<system-reminder>…`, a lone `<tag>`), for deriving titles from agent prompts.
+pub(crate) fn strip_wrappers(s: &str) -> &str {
+    let mut t = s.trim_start();
+    for _ in 0..32 {
+        let Some(rest) = t.strip_prefix('<') else { break };
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == ':')
+            .collect();
+        if name.is_empty() || !rest[name.len()..].starts_with(['>', ' ', '/', '\n']) {
+            break;
+        }
+        let close = format!("</{name}>");
+        t = match t.find(&close) {
+            Some(i) => &t[i + close.len()..],
+            None => match t.find('>') {
+                Some(i) => &t[i + 1..],
+                None => break,
+            },
+        }
+        .trim_start();
+    }
+    t
+}
+
+/// A title from the first user message that still has text once wrappers are stripped.
+pub(crate) fn title_from_user_text<'a>(
+    texts: impl IntoIterator<Item = &'a str>,
+    max: usize,
+) -> Option<String> {
+    texts
+        .into_iter()
+        .map(strip_wrappers)
+        .find(|t| !t.trim().is_empty())
+        .map(|t| truncate_title(t, max))
+}
+
+#[cfg(test)]
+mod wrapper_tests {
+    use super::*;
+
+    #[test]
+    fn strips_leading_wrappers() {
+        assert_eq!(
+            strip_wrappers(
+                "<command-message>init</command-message>\n<command-name>/init</command-name> do it"
+            ),
+            "do it"
+        );
+        assert_eq!(
+            strip_wrappers("<system-reminder>x</system-reminder>Fix the bug"),
+            "Fix the bug"
+        );
+        assert_eq!(strip_wrappers("<br> hi"), "hi");
+        assert_eq!(strip_wrappers("a < b and <c>"), "a < b and <c>");
+        assert_eq!(strip_wrappers("<3 you"), "<3 you");
+        assert_eq!(
+            title_from_user_text(["<x>only</x>", "real title"], 80).as_deref(),
+            Some("real title")
+        );
+    }
+}
