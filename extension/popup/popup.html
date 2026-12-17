@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Attic</title><link rel="stylesheet" href="style.css"></head>
+<body><div class="wrap">
+  <h1>Attic <small>chat sync</small></h1>
+  <div class="card">
+    <div class="row"><span><span id="dot" class="dot"></span><b id="state">Checking...</b></span><span class="muted" id="today"></span></div>
+    <div class="muted" id="detail"></div>
+  </div>
+  <div class="card">
+    <div class="muted" style="margin-bottom:4px">Sync these sites</div>
+    <label class="t">ChatGPT <input type="checkbox" data-site="chatgpt"></label>
+    <label class="t">Claude <input type="checkbox" data-site="claude"></label>
+    <label class="t">Gemini <input type="checkbox" data-site="gemini"></label>
+  </div>
+  <button id="now" class="full">Sync this chat now</button>
+  <div id="msg" class="muted"></div>
+  <div class="muted"><a href="#" id="opts">Settings and token</a></div>
+</div><script src="popup.js"></script></body></html>

@@ -19,7 +19,7 @@ your machine, and an MCP server lets your own agents search them.
 
 - Importers for ChatGPT, Claude and Gemini exports.
 - Importers for Claude Code, Codex and Cursor history.
-- A browser extension for live sync.
+- A browser extension for live sync (first version in [`extension/`](extension/README.md)).
 - The `attic` command line tool.
 - An MCP server so agents can query your vault.
 - A local embedding model.

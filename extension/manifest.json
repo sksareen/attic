@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Attic",
+  "version": "0.1.0",
+  "description": "Sends the chat you have open on ChatGPT, Claude or Gemini to your local Attic vault. Nothing leaves your machine.",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": [
+    "https://chatgpt.com/*",
+    "https://claude.ai/*",
+    "https://gemini.google.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "src/sw.js",
+    "scripts": ["src/queue.js", "src/background.js"]
+  },
+  "content_scripts": [
+    { "matches": ["https://chatgpt.com/*"], "js": ["src/convert.js", "src/adapters/chatgpt.js", "src/content.js"], "run_at": "document_idle" },
+    { "matches": ["https://claude.ai/*"], "js": ["src/convert.js", "src/adapters/claude.js", "src/content.js"], "run_at": "document_idle" },
+    { "matches": ["https://gemini.google.com/*"], "js": ["src/convert.js", "src/adapters/gemini.js", "src/content.js"], "run_at": "document_idle" }
+  ],
+  "action": { "default_title": "Attic", "default_popup": "popup/popup.html" },
+  "options_ui": { "page": "options/options.html", "open_in_tab": true },
+  "browser_specific_settings": { "gecko": { "id": "attic@attic.local", "strict_min_version": "121.0" } }
+}
