@@ -2,6 +2,7 @@
 
 mod fmt;
 mod mcp;
+mod sync;
 
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -72,9 +73,11 @@ enum Cmd {
     },
     /// Run the read-only MCP server on stdio
     Mcp,
+    /// Keep the vault current: watch agent folders and Downloads, serve the browser extension
+    Sync(sync::SyncArgs),
 }
 
-fn vault_path() -> Result<PathBuf> {
+fn home_dir() -> Result<PathBuf> {
     let dir = match std::env::var_os("ATTIC_HOME") {
         Some(d) if !d.is_empty() => PathBuf::from(d),
         _ => {
@@ -83,7 +86,11 @@ fn vault_path() -> Result<PathBuf> {
         }
     };
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    Ok(dir.join("vault.db"))
+    Ok(dir)
+}
+
+fn vault_path() -> Result<PathBuf> {
+    Ok(home_dir()?.join("vault.db"))
 }
 
 fn open_store() -> Result<(Store, PathBuf)> {
@@ -138,6 +145,7 @@ fn run() -> Result<()> {
         Cmd::Recent { from, limit, json } => recent(from, limit, json),
         Cmd::Stats { json } => stats(json),
         Cmd::Doctor { json } => doctor(json),
+        Cmd::Sync(a) => sync::run(a, home_dir()?),
         Cmd::Mcp => {
             let (store, _) = open_store()?;
             mcp::run(store)

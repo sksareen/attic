@@ -13,3 +13,10 @@ attic-import = { path = "../attic-import" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+notify = "9"
+tiny_http = "0.12"
+getrandom = "0.4"
+
+[dev-dependencies]
+tempfile = "3"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

@@ -14,12 +14,13 @@ path = "src/main.rs"
 attic-core.workspace = true
 attic-store.workspace = true
 attic-import = { path = "../attic-import" }
+attic-sync = { path = "../attic-sync" }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap = { version = "4", features = ["derive"] }
 rmcp = { version = "3", features = ["server", "transport-io"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "signal"] }
 
 [dev-dependencies]
 tempfile = "3"
