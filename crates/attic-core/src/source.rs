@@ -17,8 +17,7 @@ pub trait Source {
     fn kind(&self) -> SourceKind;
     /// Every conversation this source can currently see. Sources that can be
     /// large should stream; the default store ingests one at a time.
-    fn conversations(&mut self)
-        -> Box<dyn Iterator<Item = Result<Conversation, SourceError>> + '_>;
+    fn conversations(&mut self) -> Box<dyn Iterator<Item = Result<Conversation, SourceError>> + '_>;
 }
 
 /// A source backed by an in-memory list. Used by tests, the bench and the
@@ -38,9 +37,7 @@ impl Source for FixtureSource {
     fn kind(&self) -> SourceKind {
         self.kind
     }
-    fn conversations(
-        &mut self,
-    ) -> Box<dyn Iterator<Item = Result<Conversation, SourceError>> + '_> {
+    fn conversations(&mut self) -> Box<dyn Iterator<Item = Result<Conversation, SourceError>> + '_> {
         Box::new(self.items.iter().cloned().map(Ok))
     }
 }

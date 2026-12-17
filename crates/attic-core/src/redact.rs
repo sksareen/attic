@@ -120,7 +120,8 @@ mod tests {
 
     #[test]
     fn keeps_ordinary_text_and_hashes() {
-        let s = "commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 fixed the FTS5 trigger";
+        let s =
+            "commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 fixed the FTS5 trigger";
         let r = redact(s);
         assert_eq!(r.count, 0);
         assert_eq!(r.text, s);

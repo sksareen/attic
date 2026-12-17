@@ -101,21 +101,12 @@ impl Store {
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         let supported = MIGRATIONS.len() as i64;
         if v > supported {
-            return Err(StoreError::TooNew {
-                found: v,
-                supported,
-            });
+            return Err(StoreError::TooNew { found: v, supported });
         }
         for (i, m) in MIGRATIONS.iter().enumerate().skip(v as usize) {
-            conn.execute_batch(&format!(
-                "BEGIN; {m}; PRAGMA user_version = {}; COMMIT;",
-                i + 1
-            ))?;
+            conn.execute_batch(&format!("BEGIN; {m}; PRAGMA user_version = {}; COMMIT;", i + 1))?;
         }
-        Ok(Store {
-            conn,
-            embedder: None,
-        })
+        Ok(Store { conn, embedder: None })
     }
 
     /// Enable search by meaning. Conversations ingested from now on are
@@ -126,9 +117,7 @@ impl Store {
     }
 
     pub fn schema_version(&self) -> Result<i64, StoreError> {
-        Ok(self
-            .conn
-            .query_row("PRAGMA user_version", [], |r| r.get(0))?)
+        Ok(self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
     }
 
     /// Ingest everything a source can see. Safe to run repeatedly.
@@ -148,20 +137,20 @@ impl Store {
             conversations_seen: 1,
             ..Default::default()
         };
-        let short_id = conv.short_id();
         let tx = self.conn.transaction()?;
 
         let title = redact(&conv.title);
         stats.secrets_redacted += title.count;
 
-        let existing: Option<i64> = tx
+        let existing: Option<(i64, String)> = tx
             .query_row(
-                "SELECT id FROM conversations WHERE source = ?1 AND external_id = ?2",
+                "SELECT id, title FROM conversations WHERE source = ?1 AND external_id = ?2",
                 params![conv.source.as_str(), conv.external_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        let conv_id = match existing {
+        let title_changed = existing.as_ref().is_some_and(|(_, t)| *t != title.text);
+        let conv_id = match existing.map(|(id, _)| id) {
             Some(id) => {
                 tx.execute(
                     "UPDATE conversations SET title = ?1, model = COALESCE(?2, model),
@@ -172,19 +161,34 @@ impl Store {
             }
             None => {
                 stats.conversations_new = 1;
-                tx.execute(
-                    "INSERT INTO conversations (short_id, source, external_id, title, model, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                    params![
-                        short_id,
-                        conv.source.as_str(),
-                        conv.external_id,
-                        title.text,
-                        conv.model,
-                        conv.created_at,
-                        conv.updated_at
-                    ],
-                )?;
+                // Retry with a longer id on the (rare) collision with another conversation.
+                let mut id_len = 10;
+                loop {
+                    let sid = conv.short_id_with_len(id_len);
+                    let taken: bool = tx
+                        .query_row("SELECT 1 FROM conversations WHERE short_id = ?1", [&sid], |_| {
+                            Ok(true)
+                        })
+                        .optional()?
+                        .unwrap_or(false);
+                    if !taken || id_len >= 64 {
+                        tx.execute(
+                            "INSERT INTO conversations (short_id, source, external_id, title, model, created_at, updated_at)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                            params![
+                                sid,
+                                conv.source.as_str(),
+                                conv.external_id,
+                                title.text,
+                                conv.model,
+                                conv.created_at,
+                                conv.updated_at
+                            ],
+                        )?;
+                        break;
+                    }
+                    id_len += 6;
+                }
                 tx.last_insert_rowid()
             }
         };
@@ -205,14 +209,7 @@ impl Store {
                 // doesn't make old messages look new.
                 let hash = message_hash(conv.source, &conv.external_id, m);
                 let r = redact(&m.text);
-                let n = ins.execute(params![
-                    conv_id,
-                    seq,
-                    m.role.as_str(),
-                    r.text,
-                    m.created_at,
-                    hash
-                ])?;
+                let n = ins.execute(params![conv_id, seq, m.role.as_str(), r.text, m.created_at, hash])?;
                 if n > 0 {
                     stats.messages_added += 1;
                     stats.secrets_redacted += r.count;
@@ -221,7 +218,7 @@ impl Store {
             }
         }
 
-        if stats.messages_added > 0 || stats.conversations_new > 0 {
+        if stats.messages_added > 0 || stats.conversations_new > 0 || title_changed {
             let body = body_text(&tx, conv_id)?;
             tx.execute("DELETE FROM conv_fts WHERE rowid = ?1", [conv_id])?;
             tx.execute(
@@ -452,9 +449,9 @@ impl Store {
         let embedded = self
             .conn
             .query_row("SELECT COUNT(*) FROM embeddings", [], |r| r.get(0))?;
-        let mut st = self.conn.prepare(
-            "SELECT source, COUNT(*) FROM conversations GROUP BY source ORDER BY 2 DESC",
-        )?;
+        let mut st = self
+            .conn
+            .prepare("SELECT source, COUNT(*) FROM conversations GROUP BY source ORDER BY 2 DESC")?;
         let by_source = st
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
@@ -481,8 +478,7 @@ impl Store {
 }
 
 fn body_text(conn: &Connection, conv_id: i64) -> Result<String, rusqlite::Error> {
-    let mut st =
-        conn.prepare_cached("SELECT text FROM messages WHERE conversation_id = ?1 ORDER BY seq")?;
+    let mut st = conn.prepare_cached("SELECT text FROM messages WHERE conversation_id = ?1 ORDER BY seq")?;
     let parts = st
         .query_map([conv_id], |r| r.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;

@@ -46,10 +46,7 @@ impl Embedder for HashEmbedder {
     }
     fn embed(&self, text: &str) -> Vec<f32> {
         let mut v = vec![0f32; self.dim];
-        for w in text
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| w.len() > 2)
-        {
+        for w in text.split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2) {
             let w = w.to_lowercase();
             let stem: String = w.chars().take(5).collect();
             let h = fnv1a(&stem);

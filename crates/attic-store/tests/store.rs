@@ -11,16 +11,7 @@ fn conv(source: SourceKind, id: &str, title: &str, msgs: &[(&str, &str)], t: i64
         updated_at: t,
         messages: msgs
             .iter()
-            .map(|(r, x)| {
-                Message::new(
-                    if *r == "u" {
-                        Role::User
-                    } else {
-                        Role::Assistant
-                    },
-                    *x,
-                )
-            })
+            .map(|(r, x)| Message::new(if *r == "u" { Role::User } else { Role::Assistant }, *x))
             .collect(),
     }
 }
@@ -133,10 +124,7 @@ fn secrets_never_reach_disk() {
         )
         .unwrap();
     assert_eq!(n, 0);
-    assert!(s
-        .search(&Query::parse("abcdefghijklmnop"))
-        .unwrap()
-        .is_empty());
+    assert!(s.search(&Query::parse("abcdefghijklmnop")).unwrap().is_empty());
 }
 
 #[test]
@@ -187,10 +175,7 @@ fn hybrid_search_finds_by_vocabulary_overlap() {
     }
     let h = s.search(&Query::parse("~postgres database")).unwrap();
     assert!(!h.is_empty());
-    assert_eq!(
-        h[0].title,
-        "Move the side project off Postgres onto SQLite?"
-    );
+    assert_eq!(h[0].title, "Move the side project off Postgres onto SQLite?");
     assert!(h.iter().any(|x| x.kind != MatchKind::Keyword));
 }
 
@@ -204,6 +189,17 @@ fn embed_missing_backfills() {
     assert_eq!(s.embed_missing().unwrap(), 4);
     assert_eq!(s.embed_missing().unwrap(), 0);
     assert_eq!(s.stats().unwrap().embedded, 4);
+}
+
+#[test]
+fn renamed_conversation_is_reindexed() {
+    let mut s = Store::open_in_memory().unwrap();
+    let mut c = sample().remove(2);
+    s.ingest(&c).unwrap();
+    c.title = "Portugal residency paperwork".into();
+    s.ingest(&c).unwrap();
+    assert_eq!(s.search(&Query::parse("residency")).unwrap().len(), 1);
+    assert!(s.search(&Query::parse("checklist")).unwrap().is_empty());
 }
 
 #[test]

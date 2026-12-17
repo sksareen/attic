@@ -126,14 +126,16 @@ pub struct Conversation {
 }
 
 impl Conversation {
-    /// Stable, short, human-friendly id, e.g. `cl_2f9c1a`.
+    /// Stable, short, human-friendly id, e.g. `cl_2f9c1a07b3`.
     pub fn short_id(&self) -> String {
-        let h = sha256_hex(&format!(
-            "{}\u{0}{}",
-            self.source.as_str(),
-            self.external_id
-        ));
-        format!("{}_{}", self.source.id_prefix(), &h[..6])
+        self.short_id_with_len(10)
+    }
+
+    /// Same id with `hex_len` hash characters. The store uses a longer one in
+    /// the rare case the 10-character id collides.
+    pub fn short_id_with_len(&self, hex_len: usize) -> String {
+        let h = sha256_hex(&format!("{}\u{0}{}", self.source.as_str(), self.external_id));
+        format!("{}_{}", self.source.id_prefix(), &h[..hex_len.min(64)])
     }
 }
 
@@ -180,7 +182,7 @@ mod tests {
         };
         let id = c.short_id();
         assert!(id.starts_with("cl_"));
-        assert_eq!(id.len(), 9);
+        assert_eq!(id.len(), 13);
         assert_eq!(id, c.short_id());
     }
 
