@@ -42,3 +42,27 @@ embedding models need a harder, natural query set.
 - Hybrid reads every vector per query; move to sqlite-vec (Search).
 - The vault is about 5.9x raw text; make the FTS table external-content (Spine).
 - Redaction misses keys glued to other text such as `key=sk-…`; add cases to Red Team.
+
+## Phase 2: Core (importers, CLI, MCP), 2026-12-17
+
+| Worker | Model | Tokens | Tool calls | Wall time |
+|---|---|---|---|---|
+| Importers (ChatGPT, Claude, Gemini, Claude Code, Codex) | Sonnet | 124,495 | 14 | 4m33s |
+| Surface (`attic` CLI + MCP server) | Sonnet | 114,528 | 16 | 4m42s |
+| **Workers total** | | **239,023** | 30 | ran in parallel |
+
+Phase wall time about 8 minutes (01:28 to 01:37 UTC), including integration. Lead (Opus) tokens not measured.
+Running total for workers: 448,665 tokens.
+
+Gate after integration: PASS, numbers unchanged from baseline
+(`kw_p95_ms=8.05 hyb_p95_ms=12.52 ndcg10_hyb=0.9913 secrets_leaked=0`). 63 tests across the workspace.
+
+End to end check: imported all five fixture formats into a fresh vault (9 conversations, 24 messages),
+re-import added nothing, `search`, `show`, `doctor` worked, and an MCP stdio `search_chats` call
+returned the expected hit.
+
+### Handed to later swarms
+- Importers are built from documented and remembered formats; check against real exports (Bench: add real, scrubbed samples).
+- Message dedupe hash collapses identical messages that have no timestamp (Spine).
+- ChatGPT, Claude and Gemini exports are parsed whole in memory; stream large files (Importers).
+- `recent` uses an empty-text search; add a store API (Spine). Any command creates `~/.attic` (Surface).
