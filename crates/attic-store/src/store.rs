@@ -106,6 +106,17 @@ pub struct VaultStats {
 pub const HIT_START: char = '\u{2}';
 pub const HIT_END: char = '\u{3}';
 
+/// The first `max` characters of `text` on one line, cut at a word, with `…` if cut.
+fn opening(text: &str, max: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    let cut: String = flat.chars().take(max).collect();
+    let cut = cut.rsplit_once(' ').map(|(a, _)| a).unwrap_or(&cut);
+    format!("{cut}…")
+}
+
 pub struct Store {
     conn: Connection,
     embedder: Option<Box<dyn Embedder>>,
@@ -467,6 +478,15 @@ impl Store {
         }
         scored.sort_by(|a, b| b.score.total_cmp(&a.score));
         scored.truncate(q.limit);
+        // No words matched, so there is nothing to highlight: show how the chat opens.
+        let mut first = self.conn.prepare_cached(
+            "SELECT m.text FROM messages m JOIN conversations c ON c.id = m.conversation_id
+             WHERE c.short_id = ?1 ORDER BY m.seq LIMIT 1",
+        )?;
+        for h in &mut scored {
+            let text: Option<String> = first.query_row([&h.short_id], |r| r.get(0)).optional()?;
+            h.snippet = opening(&text.unwrap_or_default(), 160);
+        }
         Ok(scored)
     }
 

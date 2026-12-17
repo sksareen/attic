@@ -1,39 +1,142 @@
 # Attic
 
-Attic keeps a local, searchable vault of your AI chats. Your conversations stay on
-your machine, and an MCP server lets your own agents search them.
+**Every AI chat you've ever had, searchable in one place, on your machine.**
 
-> **Status: pre-alpha, under active development.** Interfaces and file formats will
-> change. Do not rely on it for your only copy of anything yet.
+Attic pulls your conversations out of ChatGPT, Claude, Gemini, Claude Code, Codex,
+T3 Code and Antigravity into one local SQLite vault. Search it by keyword or by
+meaning, read any chat in your terminal, and let your own agents query it over MCP.
+Nothing leaves your computer.
 
-## What works today
+![attic searching chats and listing leaked keys](docs/demo/demo.gif)
 
-- A data model for conversations, messages and sources.
-- A SQLite vault with keyword search (FTS5) and hybrid search. The embedding
-  step sits behind an `Embedder` trait, so models can be swapped.
-- Secret redaction, applied before anything is written.
-- Search by meaning with a small local model (`attic model pull`, 34 MB, runs on
-  your machine). See [docs/embeddings.md](docs/embeddings.md).
-- A benchmark tool (`attic-bench`) and a merge gate that blocks regressions in
-  headline metrics.
+```sh
+curl -fsSL https://raw.githubusercontent.com/sksareen/attic/main/install.sh | sh
+attic import          # finds Claude Code and Codex history on its own
+attic search "sqlite wal"
+```
 
-## What is coming
+## Why
 
-- Importers for ChatGPT, Claude and Gemini exports.
-- Importers for Claude Code, Codex and Cursor history.
-- A browser extension for live sync (first version in [`extension/`](extension/README.md)).
-- The `attic` command line tool.
-- An MCP server so agents can query your vault.
-- A desktop app built with Tauri.
+You've solved the same bug three times, in three different chat apps, and can't
+find any of them. Your best prompts and decisions are scattered across browser tabs
+and dot-folders. Attic puts them in one place you own, and keeps it current.
+
+## What it does
+
+- **One vault for all your chats.** Imports ChatGPT, Claude and Gemini exports, and
+  reads Claude Code, Codex, T3 Code and Antigravity history straight from disk.
+  Re-importing is safe: messages are deduped.
+- **Search by keyword or by meaning.** Full-text search (SQLite FTS5) in a few
+  milliseconds, plus `~word` queries that use a small local embedding model
+  (34 MB, runs on your CPU). `from:claude since:2026-01-01 ~flaky tests` works.
+- **Find the keys you leaked.** `attic secrets` lists every API key and token you
+  ever pasted into a chat, grouped by key, with the chats it appeared in, so you
+  know what to rotate. Attic never stores the keys: they are redacted before
+  anything is written, and the report only shows a hint like `sk-proj-…Xa9f`.
+- **Stays current.** `attic sync` watches your agent folders and Downloads for new
+  exports, and a small browser extension sends the chat you have open on ChatGPT,
+  Claude or Gemini to the daemon on `127.0.0.1`.
+- **Memory for your agents.** `attic mcp` is a read-only MCP server, so Claude
+  Code, Claude Desktop or Cursor can search what you discussed before.
+
+## Install
+
+**macOS and Linux**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sksareen/attic/main/install.sh | sh
+```
+
+It downloads the release for your platform, checks its SHA-256, and puts `attic`
+in `~/.local/bin` (change with `ATTIC_INSTALL_DIR`).
+
+**Homebrew**
+
+```sh
+brew install sksareen/tap/attic
+```
+
+**From source** (stable Rust)
+
+```sh
+cargo install --git https://github.com/sksareen/attic attic-cli
+```
+
+## Use it
+
+```sh
+attic import                        # Claude Code, Codex, T3 Code, Antigravity history
+attic import ~/Downloads/chatgpt-export.zip ~/Downloads/claude-export.zip
+attic model pull                    # optional: search by meaning (34 MB, once)
+
+attic search "postgres slow after deploy"
+attic search "~my app feels slow" from:chatgpt
+attic recent --from code
+attic show cl_be170b7d2f            # or --md for clean Markdown
+attic secrets                       # keys you pasted into chats
+attic stats
+```
+
+Every command takes `--json` for scripting.
+
+### Keep it current
+
+```sh
+attic sync            # leave running: watches agent folders and ~/Downloads
+attic sync token      # paste into the browser extension's settings
+```
+
+Load the extension from [`extension/`](extension/README.md) in Chrome, Brave, Edge
+or Firefox.
+
+### Give your agents a memory
+
+Claude Code:
+
+```sh
+claude mcp add attic -- attic mcp
+```
+
+Claude Desktop or Cursor (`mcpServers` in their config):
+
+```json
+{ "attic": { "command": "attic", "args": ["mcp"] } }
+```
+
+Tools: `search_chats`, `get_conversation`, `list_recent`, `vault_stats`.
+
+## Where your exports come from
+
+| Source | How |
+|---|---|
+| ChatGPT | Settings → Data controls → Export data. Import the zip. |
+| Claude | Settings → Privacy → Export data. Import the zip. |
+| Gemini | Google Takeout → My Activity → Gemini Apps. Import the zip. |
+| Claude Code | `~/.claude/projects`, found automatically |
+| Codex | `~/.codex/sessions`, found automatically |
+| T3 Code | `~/.t3/userdata/statev2.sqlite`, found automatically |
+| Antigravity | `~/.gemini/antigravity/conversations`, found automatically |
 
 ## Privacy
 
-Nothing leaves your machine. Attic makes no network calls, except an explicit model
-download that you start yourself. Secrets are redacted before data is written to disk.
+- Attic makes no network calls, except `attic model pull`, which you run yourself.
+- API keys, tokens, private keys and other secrets are redacted before anything is
+  written to disk or indexed.
+- The vault is one SQLite file at `~/.attic/vault.db` (change with `ATTIC_HOME`).
+  Delete it and Attic forgets everything.
+- The browser extension talks only to `127.0.0.1` and reads only the chat you have open.
 
-## Contributing
+## How it's built
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build, test and submit changes.
+Rust, SQLite (FTS5 plus brute-force cosine over int8 `bge-small-en-v1.5`
+embeddings via fastembed), and a plain-JS MV3 extension. A benchmark
+(`attic-bench`) gates every PR on search quality, speed, dedupe and zero leaked
+secrets. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/](docs/).
+
+## Status
+
+Early. The vault format may change before 1.0, with migrations. Keep your original
+exports.
 
 ## License
 

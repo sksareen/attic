@@ -268,7 +268,7 @@ pub fn print_secrets(ui: &Ui, rep: &[SecretReport], all: bool, conversations: i6
         }
         println!(
             "  {}",
-            ui.dim("Chats imported before attic 0.2 are checked when you run `attic import` again.")
+            ui.dim("Chats imported by older versions are checked when you run `attic import` again.")
         );
         println!();
         return;
