@@ -200,7 +200,7 @@ fn v1_fallback_and_deleted_threads() {
     let cs = all(tmp.path());
     assert_eq!(cs.len(), 1);
     assert_eq!(cs[0].title, "Old thread");
-    assert_eq!(cs[0].model.as_deref(), Some("codex \u{b7} gpt-5"));
+    assert_eq!(cs[0].model.as_deref(), Some("gpt-5"));
     assert_eq!(cs[0].messages.len(), 2);
 }
 
