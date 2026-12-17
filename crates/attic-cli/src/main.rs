@@ -65,6 +65,14 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Keys and tokens you pasted into AI chats, so you know what to rotate
+    Secrets {
+        /// Also list random-looking tokens that match no known key shape
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Counts by source, messages, embeddings, size on disk
     Stats {
         #[arg(long)]
@@ -162,6 +170,7 @@ fn run() -> Result<()> {
         Cmd::Search { query, limit, json } => search(&query.join(" "), limit, json),
         Cmd::Show { id, md, json } => show(&id, md, json),
         Cmd::Recent { from, limit, json } => recent(from, limit, json),
+        Cmd::Secrets { all, json } => secrets(all, json),
         Cmd::Stats { json } => stats(json),
         Cmd::Doctor { json } => doctor(json),
         Cmd::Sync(a) => sync::run(a, home_dir()?),
@@ -365,6 +374,23 @@ fn recent(from: Option<String>, limit: usize, json: bool) -> Result<()> {
         print_json(&Value::Array(v));
     } else {
         print_recent(&Ui::detect(), &hits);
+    }
+    Ok(())
+}
+
+fn secrets(all: bool, json: bool) -> Result<()> {
+    let (store, _) = open_store()?;
+    let rep = store.secrets().map_err(|e| anyhow!("{e}"))?;
+    let conversations = store.stats().map_err(|e| anyhow!("{e}"))?.conversations;
+    if json {
+        let keys: Vec<_> = rep.iter().filter(|r| all || r.known_kind).collect();
+        print_json(&json!({
+            "secrets": keys,
+            "random_tokens_hidden": if all { 0 } else { rep.len() - keys.len() },
+            "note": "attic never stores the secrets themselves; hint shows a prefix and the last 4 characters",
+        }));
+    } else {
+        print_secrets(&Ui::detect(), &rep, all, conversations);
     }
     Ok(())
 }

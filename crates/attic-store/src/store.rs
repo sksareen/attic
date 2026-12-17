@@ -42,6 +42,32 @@ impl IngestStats {
     }
 }
 
+/// One key that was pasted into chats, and where. Holds no secret: `hint` is
+/// a readable prefix and the last 4 characters (`sk-proj-…Xa9f`).
+#[derive(Debug, Clone, Serialize)]
+pub struct SecretReport {
+    pub fingerprint: String,
+    pub kind: String,
+    pub hint: String,
+    /// False for random-looking tokens that match no known key shape.
+    pub known_kind: bool,
+    /// How many times it appeared (messages and titles).
+    pub times: usize,
+    pub first_seen: Option<i64>,
+    pub last_seen: Option<i64>,
+    pub chats: Vec<SecretChat>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SecretChat {
+    pub short_id: String,
+    pub source: SourceKind,
+    pub title: String,
+    pub updated_at: i64,
+    /// Message positions (`-1` is the title).
+    pub messages: Vec<i64>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MatchKind {
@@ -164,6 +190,11 @@ impl Store {
 
         let title = redact(&conv.title);
         stats.secrets_redacted += title.count;
+        let mut sightings: Vec<(i64, attic_core::redact::Found, Option<i64>)> = title
+            .found
+            .iter()
+            .map(|f| (-1, f.clone(), Some(conv.updated_at)))
+            .collect();
 
         let existing: Option<(i64, String)> = tx
             .query_row(
@@ -236,8 +267,30 @@ impl Store {
                 if n > 0 {
                     stats.messages_added += 1;
                     stats.secrets_redacted += r.count;
+                    sightings.extend(r.found.into_iter().map(|f| (seq, f, m.created_at)));
                     seq += 1;
+                } else if !r.found.is_empty() {
+                    // Already stored (and already redacted). Record where its secrets were,
+                    // so re-importing an old export fills in `attic secrets`.
+                    let at: Option<i64> = tx
+                        .query_row("SELECT seq FROM messages WHERE hash = ?1", [&hash], |row| {
+                            row.get(0)
+                        })
+                        .optional()?;
+                    if let Some(at) = at {
+                        sightings.extend(r.found.into_iter().map(|f| (at, f, m.created_at)));
+                    }
                 }
+            }
+        }
+
+        {
+            let mut ins = tx.prepare_cached(
+                "INSERT OR IGNORE INTO secret_sightings (conversation_id, seq, kind, fingerprint, hint, seen_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for (at, f, when) in &sightings {
+                ins.execute(params![conv_id, at, f.kind, f.fingerprint, f.hint, when])?;
             }
         }
 
@@ -471,6 +524,68 @@ impl Store {
                 messages,
             },
         }))
+    }
+
+    /// Every secret redacted on import, grouped by key (fingerprint), most widely
+    /// pasted first. Holds no secret values: see [`SecretReport`].
+    pub fn secrets(&self) -> Result<Vec<SecretReport>, StoreError> {
+        let mut st = self.conn.prepare(
+            "SELECT s.fingerprint, s.kind, s.hint, s.seq, s.seen_at,
+                    c.short_id, c.source, c.title, c.updated_at
+             FROM secret_sightings s JOIN conversations c ON c.id = s.conversation_id
+             ORDER BY s.fingerprint, c.updated_at DESC, s.seq",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, Option<i64>>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, i64>(8)?,
+            ))
+        })?;
+        let mut out: Vec<SecretReport> = Vec::new();
+        for row in rows {
+            let (fp, kind, hint, seq, seen_at, short_id, src, title, updated_at) = row?;
+            if out.last().map(|r| r.fingerprint != fp).unwrap_or(true) {
+                out.push(SecretReport {
+                    known_kind: kind != attic_core::redact::KIND_RANDOM,
+                    fingerprint: fp,
+                    kind,
+                    hint,
+                    times: 0,
+                    first_seen: None,
+                    last_seen: None,
+                    chats: Vec::new(),
+                });
+            }
+            let r = out.last_mut().expect("pushed above");
+            r.times += 1;
+            let when = seen_at.unwrap_or(updated_at);
+            r.first_seen = Some(r.first_seen.map_or(when, |t| t.min(when)));
+            r.last_seen = Some(r.last_seen.map_or(when, |t| t.max(when)));
+            match r.chats.iter_mut().find(|c| c.short_id == short_id) {
+                Some(c) => c.messages.push(seq),
+                None => r.chats.push(SecretChat {
+                    short_id,
+                    source: SourceKind::parse(&src).unwrap_or(SourceKind::Fixture),
+                    title,
+                    updated_at,
+                    messages: vec![seq],
+                }),
+            }
+        }
+        out.sort_by(|a, b| {
+            b.known_kind
+                .cmp(&a.known_kind)
+                .then(b.chats.len().cmp(&a.chats.len()))
+                .then(b.last_seen.cmp(&a.last_seen))
+        });
+        Ok(out)
     }
 
     pub fn stats(&self) -> Result<VaultStats, StoreError> {
