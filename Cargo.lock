@@ -55,6 +55,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "attic-import"
+version = "0.1.0"
+dependencies = [
+ "attic-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "attic-store"
 version = "0.1.0"
 dependencies = [
