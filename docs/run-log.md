@@ -116,9 +116,9 @@ About 8 minutes wall including the lead's local-time fix. Asked for by Vas while
 
 | Worker | Model | Tokens | Tool calls | Wall time |
 |---|---|---|---|---|
-| Lead only, no workers (small, sequential job) | Opus | not measured | ~45 | ~35m |
+| Lead only, no workers (small, sequential job) | Opus | not measured | ~45 | ~25m |
 
-Ran in a cloud environment that allows Hugging Face. Wall time 03:48 to about 04:23 UTC, including a
+Ran in a cloud environment that allows Hugging Face. Wall time 03:48 to about 04:13 UTC, including a
 three-way model bake-off (~6 minutes of CPU). Worker token total unchanged: 982,403.
 
 Replaced the hash stand-in with bge-small-en-v1.5 (int8 ONNX, 34 MB) behind the `Embedder` trait,
