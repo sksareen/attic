@@ -159,7 +159,13 @@ pub fn redact(input: &str) -> Redaction {
                     }
                 })
                 .collect();
-            out.push_str(&segs.join("/"));
+            // Several random segments means the slashes are part of the secret (base64),
+            // not a path: one placeholder reads better than `[REDACTED]/[REDACTED]/…`.
+            if segs.iter().filter(|s| **s == PLACEHOLDER).count() > 1 {
+                out.push_str(PLACEHOLDER);
+            } else {
+                out.push_str(&segs.join("/"));
+            }
             count += 1;
         } else {
             out.push_str(PLACEHOLDER);
@@ -231,6 +237,8 @@ mod tests {
             let r = redact(t);
             assert_eq!(r.count, 0, "{t} -> {}", r.text);
         }
+        let r = redact("key: MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA/uR3kP9xQ2mL7vT4sW8yZ1nB6cD0fG5hJ3kL9mN2pQ4rS7tU/aB3xY9zK2mP4qR7sT1vW3yZ5bN8cD0fGhJkLmNp end");
+        assert_eq!(r.text, "key: [REDACTED] end");
         // A base64 secret with slashes in it is still caught.
         let r = redact("secret Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MEFCQ0RFRg/9xK2mP4qR7sT1vW3yZ5bN8cD0fG== end");
         assert_eq!(r.count, 1, "{}", r.text);
