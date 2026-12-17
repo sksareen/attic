@@ -1,0 +1,17 @@
+[
+  {
+    "id": "gpt-s-0002",
+    "title": "Split two",
+    "create_time": 1710000100.0,
+    "update_time": 1710000110.0,
+    "mapping": {
+      "m0": {"parent": null, "children": ["m1"], "message": null},
+      "m1": {"parent": "m0", "children": ["m2"],
+        "message": {"author": {"role": "user"}, "create_time": 1710000101.0,
+          "content": {"content_type": "text", "parts": ["Second export part, no current_node"]}, "metadata": {}}},
+      "m2": {"parent": "m1", "children": [],
+        "message": {"author": {"role": "assistant"}, "create_time": 1710000102.0,
+          "content": {"content_type": "text", "parts": ["Fallback to the last child works."]}, "metadata": {}}}
+    }
+  }
+]

@@ -51,7 +51,10 @@ pub fn open(path: &Path) -> Result<Box<dyn Source>, SourceError> {
 pub fn default_agent_dirs() -> Vec<Detected> {
     let mut out = Vec::new();
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        for (kind, rel) in [(SourceKind::ClaudeCode, ".claude/projects"), (SourceKind::Codex, ".codex/sessions")] {
+        for (kind, rel) in [
+            (SourceKind::ClaudeCode, ".claude/projects"),
+            (SourceKind::Codex, ".codex/sessions"),
+        ] {
             let p = home.join(rel);
             if p.is_dir() {
                 out.push(Detected { kind, path: p });

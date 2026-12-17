@@ -10,3 +10,10 @@ attic-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+time = { version = "0.3.55", features = ["parsing"] }
+walkdir = "3.1.1"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+attic-store.workspace = true
+tempfile = "3.27.0"

@@ -1,10 +1,314 @@
-//! STUB: replaced by the Importers swarm.
-use std::path::Path;
+//! Shared plumbing: reading from a zip / folder / single file, timestamp
+//! parsing, title truncation, and format detection.
 
-use attic_core::SourceError;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use attic_core::{SourceError, SourceKind};
+use serde_json::Value;
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
+use walkdir::WalkDir;
 
 use crate::Detected;
 
+const MAX_DEPTH: usize = 8;
+
+pub(crate) fn perr(msg: impl Into<String>) -> SourceError {
+    SourceError::Parse(msg.into())
+}
+
+pub(crate) fn is_zip(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+}
+
+pub(crate) fn base_name(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
+}
+
+/// Names (with `/` separators, relative to `path`) of every file inside a zip,
+/// a folder, or just the file's own name.
+pub(crate) fn list_names(path: &Path) -> Result<Vec<String>, SourceError> {
+    if is_zip(path) {
+        let mut z = zip::ZipArchive::new(File::open(path)?)
+            .map_err(|e| perr(format!("{}: not a readable zip archive ({e})", path.display())))?;
+        let mut v = Vec::new();
+        for i in 0..z.len() {
+            let f = z
+                .by_index_raw(i)
+                .map_err(|e| perr(format!("{}: {e}", path.display())))?;
+            if f.is_file() {
+                v.push(
+                    f.name()
+                        .map_err(|e| perr(format!("{}: {e}", path.display())))?
+                        .into_owned(),
+                );
+            }
+        }
+        v.sort();
+        Ok(v)
+    } else if path.is_dir() {
+        let mut v = Vec::new();
+        for e in WalkDir::new(path).max_depth(MAX_DEPTH).follow_links(false) {
+            let e = e.map_err(|e| perr(format!("{}: {e}", path.display())))?;
+            if e.file_type().is_file() {
+                if let Ok(rel) = e.path().strip_prefix(path) {
+                    v.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        v.sort();
+        Ok(v)
+    } else if path.is_file() {
+        Ok(vec![
+            base_name(&path.to_string_lossy().replace('\\', "/")).to_string()
+        ])
+    } else {
+        Err(perr(format!("{}: no such file or folder", path.display())))
+    }
+}
+
+/// Read one named entry (as returned by [`list_names`]).
+pub(crate) fn read_entry(path: &Path, name: &str) -> Result<Vec<u8>, SourceError> {
+    let mut buf = Vec::new();
+    if is_zip(path) {
+        let mut z = zip::ZipArchive::new(File::open(path)?)
+            .map_err(|e| perr(format!("{}: not a readable zip archive ({e})", path.display())))?;
+        let mut f = z
+            .by_name(name)
+            .map_err(|e| perr(format!("{}: entry {name}: {e}", path.display())))?;
+        f.read_to_end(&mut buf)?;
+    } else if path.is_dir() {
+        File::open(path.join(name))?.read_to_end(&mut buf)?;
+    } else {
+        File::open(path)?.read_to_end(&mut buf)?;
+    }
+    Ok(buf)
+}
+
+pub(crate) fn parse_json(bytes: &[u8], what: &str) -> Result<Value, SourceError> {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    serde_json::from_slice(bytes).map_err(|e| perr(format!("{what}: invalid JSON ({e})")))
+}
+
+/// Read and parse every entry whose base name satisfies `pred`, in name order.
+pub(crate) fn read_json_entries(
+    path: &Path,
+    pred: &dyn Fn(&str) -> bool,
+) -> Result<Vec<(String, Value)>, SourceError> {
+    let mut out = Vec::new();
+    for n in list_names(path)? {
+        if pred(base_name(&n)) {
+            let label = format!("{} ({n})", path.display());
+            out.push((n.clone(), parse_json(&read_entry(path, &n)?, &label)?));
+        }
+    }
+    Ok(out)
+}
+
+pub(crate) fn is_conversations_json(base: &str) -> bool {
+    let b = base.to_ascii_lowercase();
+    b.starts_with("conversations") && b.ends_with(".json")
+}
+
+pub(crate) fn is_gemini_activity_path(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    let b = base_name(&l);
+    (b == "myactivity.json" || b == "myactivity.html") && (l.contains("gemini") || l.contains("bard"))
+}
+
+/// ISO-8601 / RFC 3339 to Unix milliseconds.
+pub(crate) fn parse_iso(s: &str) -> Option<i64> {
+    let s = s.trim();
+    let dt = OffsetDateTime::parse(s, &Rfc3339)
+        .or_else(|_| OffsetDateTime::parse(&format!("{s}Z"), &Rfc3339))
+        .ok()?;
+    Some((dt.unix_timestamp_nanos() / 1_000_000) as i64)
+}
+
+pub(crate) fn iso_field(v: &Value, key: &str) -> Option<i64> {
+    v.get(key).and_then(Value::as_str).and_then(parse_iso)
+}
+
+pub(crate) fn secs_to_ms(secs: f64) -> i64 {
+    (secs * 1000.0).round() as i64
+}
+
+pub(crate) fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str)
+}
+
+/// First line of `s`, collapsed whitespace, at most `max` characters.
+pub(crate) fn truncate_title(s: &str, max: usize) -> String {
+    let flat: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max {
+        flat
+    } else {
+        let mut t: String = flat.chars().take(max.saturating_sub(1)).collect();
+        t.push('\u{2026}');
+        t
+    }
+}
+
+pub(crate) fn walk_files(root: &Path, ext: &str) -> Vec<PathBuf> {
+    if root.is_file() {
+        return vec![root.to_path_buf()];
+    }
+    let mut v: Vec<PathBuf> = WalkDir::new(root)
+        .max_depth(MAX_DEPTH)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case(ext)))
+        .map(|e| e.into_path())
+        .collect();
+    v.sort();
+    v
+}
+
+fn kind_of_conversation_array(v: &Value) -> Option<SourceKind> {
+    let first = v.as_array()?.first()?;
+    if first.get("mapping").is_some() {
+        Some(SourceKind::Chatgpt)
+    } else if first.get("chat_messages").is_some() {
+        Some(SourceKind::Claude)
+    } else {
+        None
+    }
+}
+
+fn looks_like_gemini_array(v: &Value) -> bool {
+    v.as_array().and_then(|a| a.first()).is_some_and(|f| {
+        f.get("time").is_some()
+            && (f.get("safeHtmlItem").is_some()
+                || f.get("header")
+                    .and_then(Value::as_str)
+                    .is_some_and(|h| h.contains("Gemini") || h.contains("Bard")))
+    })
+}
+
+/// Sniff JSONL lines: Codex envelopes vs Claude Code records.
+fn sniff_jsonl(path: &Path) -> Option<SourceKind> {
+    use std::io::{BufRead, BufReader};
+    let f = File::open(path).ok()?;
+    for line in BufReader::new(f).lines().take(30).map_while(Result::ok) {
+        let Ok(v) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+        if v.get("payload").is_some()
+            && matches!(
+                ty,
+                "session_meta" | "response_item" | "event_msg" | "turn_context"
+            )
+        {
+            return Some(SourceKind::Codex);
+        }
+        if v.get("sessionId").is_some()
+            || (v.get("message").is_some_and(Value::is_object) && matches!(ty, "user" | "assistant"))
+            || ty == "summary"
+        {
+            return Some(SourceKind::ClaudeCode);
+        }
+        // Older Codex rollouts: bare {"type":"message","role":...} records.
+        if ty == "message" && v.get("role").is_some() {
+            return Some(SourceKind::Codex);
+        }
+    }
+    None
+}
+
+fn expected() -> String {
+    "expected a ChatGPT export (conversations.json with \"mapping\"), a Claude export \
+     (conversations.json with \"chat_messages\" plus users.json), a Gemini Takeout \
+     (My Activity/Gemini Apps/MyActivity.json), or a Claude Code / Codex JSONL history folder"
+        .to_string()
+}
+
 pub(crate) fn detect(path: &Path) -> Result<Detected, SourceError> {
-    Err(SourceError::Parse(format!("unrecognised: {}", path.display())))
+    let found = |kind| {
+        Ok(Detected {
+            kind,
+            path: path.to_path_buf(),
+        })
+    };
+    if !path.exists() {
+        return Err(perr(format!("{}: no such file or folder", path.display())));
+    }
+    let lower = path.to_string_lossy().to_ascii_lowercase();
+
+    // A lone file.
+    if path.is_file() && !is_zip(path) {
+        if lower.ends_with(".jsonl") {
+            return match sniff_jsonl(path) {
+                Some(k) => found(k),
+                None => Err(perr(format!(
+                    "{}: JSONL lines are neither Claude Code nor Codex records; {}",
+                    path.display(),
+                    expected()
+                ))),
+            };
+        }
+        if lower.ends_with(".html") && is_gemini_activity_path(&lower) {
+            return found(SourceKind::Gemini);
+        }
+        if lower.ends_with(".json") {
+            let v = parse_json(&std::fs::read(path)?, &path.display().to_string())?;
+            if let Some(k) = kind_of_conversation_array(&v) {
+                return found(k);
+            }
+            if looks_like_gemini_array(&v) {
+                return found(SourceKind::Gemini);
+            }
+            return Err(perr(format!(
+                "{}: JSON file not recognised; {}",
+                path.display(),
+                expected()
+            )));
+        }
+        return Err(perr(format!(
+            "{}: unsupported file type; {}",
+            path.display(),
+            expected()
+        )));
+    }
+
+    // Zip or folder: look at the file names.
+    let names = list_names(path)?;
+    if let Some(n) = names.iter().find(|n| is_conversations_json(base_name(n))) {
+        let has_users = names
+            .iter()
+            .any(|n| base_name(n).eq_ignore_ascii_case("users.json"));
+        let v = parse_json(&read_entry(path, n)?, &format!("{} ({n})", path.display()))?;
+        if let Some(k) = kind_of_conversation_array(&v) {
+            return found(k);
+        }
+        // Empty conversation list: fall back on the sibling files.
+        return found(if has_users {
+            SourceKind::Claude
+        } else {
+            SourceKind::Chatgpt
+        });
+    }
+    if names.iter().any(|n| is_gemini_activity_path(n)) {
+        return found(SourceKind::Gemini);
+    }
+    if !is_zip(path) {
+        for p in walk_files(path, "jsonl").iter().take(20) {
+            if let Some(k) = sniff_jsonl(p) {
+                return found(k);
+            }
+        }
+    }
+    Err(perr(format!(
+        "{}: nothing importable found ({} files); {}",
+        path.display(),
+        names.len(),
+        expected()
+    )))
 }
