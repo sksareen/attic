@@ -9,7 +9,8 @@ mod views;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
-use attic_store::{HashEmbedder, Query, Store, VaultStats};
+use attic_embed::BGE_SMALL;
+use attic_store::{Query, Store, VaultStats};
 use clap::{Parser, Subcommand};
 use serde_json::{json, Value};
 
@@ -78,6 +79,21 @@ enum Cmd {
     Mcp,
     /// Keep the vault current: watch agent folders and Downloads, serve the browser extension
     Sync(sync::SyncArgs),
+    /// The local model behind search by meaning
+    #[command(subcommand)]
+    Model(ModelCmd),
+}
+
+#[derive(Subcommand)]
+enum ModelCmd {
+    /// Download the model (34 MB, once, from Hugging Face) and embed the vault.
+    /// The only command in attic that uses the network.
+    Pull,
+    /// Show whether the model is installed and how much of the vault is embedded
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn home_dir() -> Result<PathBuf> {
@@ -100,7 +116,7 @@ fn open_store() -> Result<(Store, PathBuf)> {
     let p = vault_path()?;
     let s = Store::open(&p)
         .with_context(|| format!("opening vault {}", p.display()))?
-        .with_embedder(Box::new(HashEmbedder::default()));
+        .with_embedder(attic_embed::best_available(&home_dir()?));
     Ok((s, p))
 }
 
@@ -149,11 +165,84 @@ fn run() -> Result<()> {
         Cmd::Stats { json } => stats(json),
         Cmd::Doctor { json } => doctor(json),
         Cmd::Sync(a) => sync::run(a, home_dir()?),
+        Cmd::Model(ModelCmd::Pull) => model_pull(),
+        Cmd::Model(ModelCmd::Status { json }) => model_status(json),
         Cmd::Mcp => {
             let (store, _) = open_store()?;
             mcp::run(store)
         }
     }
+}
+
+fn model_pull() -> Result<()> {
+    let home = home_dir()?;
+    let spec = &BGE_SMALL;
+    println!(
+        "downloading {} ({}) from huggingface.co/{} @ {}",
+        spec.name,
+        fmt::human_bytes(spec.total_bytes()),
+        spec.repo,
+        &spec.revision[..10]
+    );
+    let tty = std::io::IsTerminal::is_terminal(&std::io::stderr());
+    let mut last = 0u64;
+    spec.pull(&home, |file, done, total| {
+        let pct = done * 100 / total.max(1);
+        if tty && (pct != last || done == total) {
+            eprint!("\r  {file:<24} {pct:>3}%");
+            if done == total {
+                eprintln!();
+            }
+        }
+        last = pct;
+    })
+    .map_err(|e| anyhow!("{e}"))?;
+    println!("verified checksums; installed in {}", spec.dir(&home).display());
+    let (mut store, _) = open_store()?;
+    let pending = store.stats().map_err(|e| anyhow!("{e}"))?.conversations;
+    if pending > 0 {
+        println!("embedding the vault for search by meaning (runs on this machine)...");
+    }
+    let t = std::time::Instant::now();
+    let n = store.embed_missing().map_err(|e| anyhow!("{e}"))?;
+    println!("embedded {n} conversations in {:.1}s", t.elapsed().as_secs_f64());
+    Ok(())
+}
+
+fn model_status(json: bool) -> Result<()> {
+    let home = home_dir()?;
+    let spec = &BGE_SMALL;
+    let installed = spec.is_installed(&home);
+    let (store, _) = open_store()?;
+    let total = store.stats().map_err(|e| anyhow!("{e}"))?.conversations;
+    let embedded: i64 = store.connection().query_row(
+        "SELECT COUNT(*) FROM embeddings WHERE model = ?1",
+        [spec.name],
+        |r| r.get(0),
+    )?;
+    if json {
+        print_json(&json!({
+            "model": spec.name,
+            "installed": installed,
+            "path": spec.dir(&home).display().to_string(),
+            "conversations": total,
+            "embedded": embedded,
+        }));
+    } else if installed {
+        println!(
+            "model      {} (installed in {})",
+            spec.name,
+            spec.dir(&home).display()
+        );
+        println!("embedded   {embedded} of {total} conversations");
+    } else {
+        println!("model      not installed; search by meaning uses a word-overlap stand-in");
+        println!(
+            "           run `attic model pull` ({} download)",
+            fmt::human_bytes(spec.total_bytes())
+        );
+    }
+    Ok(())
 }
 
 fn import(paths: Vec<PathBuf>, json: bool) -> Result<()> {
@@ -298,7 +387,11 @@ fn doctor(json: bool) -> Result<()> {
     let schema = store.schema_version().map_err(|e| anyhow!("{e}"))?;
     let bytes = db_bytes(&path);
     let dirs = attic_import::default_agent_dirs();
-    let embedder = views::EMBEDDER;
+    let embedder = if store.embedder_name() == Some(BGE_SMALL.name) {
+        format!("{} (local model, runs on this machine)", BGE_SMALL.name)
+    } else {
+        "hash stand-in (matches shared words, not meaning); run `attic model pull`".to_string()
+    };
     if json {
         print_json(&json!({
             "vault": path.display().to_string(),
@@ -308,11 +401,12 @@ fn doctor(json: bool) -> Result<()> {
             "messages": s.messages,
             "embedded": s.embedded,
             "embedder": embedder,
-            "network": "attic makes no outbound requests",
+            "network": "attic makes no outbound requests, except `attic model pull` when you run it",
             "agent_dirs": dirs.iter().map(|d| json!({"source": d.kind.as_str(), "path": d.path.display().to_string()})).collect::<Vec<_>>(),
         }));
     } else {
-        print_doctor(&Ui::detect(), &path, bytes, schema, &s, &dirs);
+        let local = store.embedder_name() == Some(BGE_SMALL.name);
+        print_doctor(&Ui::detect(), &path, bytes, schema, &s, &dirs, (&embedder, local));
     }
     Ok(())
 }

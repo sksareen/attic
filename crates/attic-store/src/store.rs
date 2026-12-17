@@ -116,6 +116,11 @@ impl Store {
         self
     }
 
+    /// Name of the embedder used for search by meaning, if any.
+    pub fn embedder_name(&self) -> Option<&str> {
+        self.embedder.as_deref().map(|e| e.name())
+    }
+
     /// Small key/value settings kept in the vault (`meta` table).
     pub fn meta_get(&self, key: &str) -> Result<Option<String>, StoreError> {
         use rusqlite::OptionalExtension;
@@ -270,15 +275,20 @@ impl Store {
             let rows = st.query_map([e.name()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
             rows.collect::<Result<_, _>>()?
         };
-        let tx = self.conn.transaction()?;
-        for (id, title, body) in &ids {
-            let v = e.embed(&format!("{title}\n{body}"));
-            tx.execute(
-                "INSERT OR REPLACE INTO embeddings (conversation_id, model, dim, vector) VALUES (?1, ?2, ?3, ?4)",
-                params![id, e.name(), e.dim() as i64, to_blob(&v)],
-            )?;
+        // One transaction per batch, so a long backfill keeps its progress
+        // if it is interrupted.
+        for chunk in ids.chunks(64) {
+            let texts: Vec<String> = chunk.iter().map(|(_, t, b)| format!("{t}\n{b}")).collect();
+            let vecs = e.embed_batch(&texts);
+            let tx = self.conn.transaction()?;
+            for ((id, _, _), v) in chunk.iter().zip(&vecs) {
+                tx.execute(
+                    "INSERT OR REPLACE INTO embeddings (conversation_id, model, dim, vector) VALUES (?1, ?2, ?3, ?4)",
+                    params![id, e.name(), e.dim() as i64, to_blob(v)],
+                )?;
+            }
+            tx.commit()?;
         }
-        tx.commit()?;
         Ok(ids.len())
     }
 
@@ -367,7 +377,7 @@ impl Store {
         if q.text.trim().is_empty() {
             return Ok(vec![]);
         }
-        let qv = e.embed(&q.text);
+        let qv = e.embed_query(&q.text);
         let mut st = self.conn.prepare_cached(
             "SELECT c.short_id, c.source, c.title, c.updated_at, e.vector
              FROM embeddings e JOIN conversations c ON c.id = e.conversation_id

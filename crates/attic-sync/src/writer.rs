@@ -5,13 +5,13 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, UNIX_EPOCH};
 
 use attic_core::SourceKind;
-use attic_store::{HashEmbedder, Store};
+use attic_store::Store;
 
 use crate::{log, Job, Shutdown};
 
 pub(crate) fn run(home: PathBuf, rx: Receiver<Job>, ready: Sender<Result<(), String>>, shutdown: Shutdown) {
     let store =
-        Store::open(home.join("vault.db")).map(|s| s.with_embedder(Box::new(HashEmbedder::default())));
+        Store::open(home.join("vault.db")).map(|s| s.with_embedder(attic_embed::best_available(&home)));
     let mut store = match store {
         Ok(s) => {
             let _ = ready.send(Ok(()));

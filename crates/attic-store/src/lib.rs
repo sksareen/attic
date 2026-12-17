@@ -6,7 +6,7 @@ mod query;
 mod schema;
 mod store;
 
-pub use embed::{Embedder, HashEmbedder};
+pub use embed::{cosine, normalize, Embedder, HashEmbedder};
 pub use query::{Query, SourceFilter};
 pub use store::{
     Hit, IngestStats, MatchKind, Store, StoreError, StoredConversation, VaultStats, HIT_END, HIT_START,

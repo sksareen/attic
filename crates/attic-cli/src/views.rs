@@ -10,9 +10,6 @@ use serde_json::Value;
 use crate::fmt::human_bytes;
 use crate::ui::*;
 
-pub const EMBEDDER: &str =
-    "hash-embedder (stand-in until a local model ships; matches shared words, not meaning)";
-
 fn title_or(t: &str) -> &str {
     if t.trim().is_empty() {
         "(untitled)"
@@ -245,6 +242,7 @@ pub fn print_doctor(
     schema: impl std::fmt::Display,
     s: &VaultStats,
     dirs: &[Detected],
+    (embedder, local): (&str, bool),
 ) {
     let mut rows: Vec<(&str, String)> = vec![
         ("Vault", format!("{} ({})", tilde(path), human_bytes(bytes))),
@@ -258,10 +256,13 @@ pub fn print_doctor(
                 s.embedded
             ),
         ),
-        ("Embedder", format!("{EMBEDDER} {}", ui.mark(false))),
+        ("Embedder", format!("{embedder} {}", ui.mark(local))),
         (
             "Network",
-            format!("attic makes no outbound requests {}", ui.mark(true)),
+            format!(
+                "attic makes no outbound requests, except `attic model pull` when you run it {}",
+                ui.mark(true)
+            ),
         ),
     ];
     if dirs.is_empty() {
