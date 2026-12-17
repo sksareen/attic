@@ -60,6 +60,14 @@ fn entropy(s: &str) -> f64 {
 /// hex hashes (git SHAs, sha256) are left alone because they are common in
 /// coding conversations and not secrets.
 fn looks_like_secret(tok: &str) -> bool {
+    // File paths and URLs (`/Users/me/Projects/MyApp2/src/…`) are long, mixed-case and
+    // high-entropy as a whole but are not secrets. Judge each `/`-separated segment
+    // instead: a base64 secret still has a long random run between its slashes.
+    if tok.contains('/') {
+        return tok
+            .split('/')
+            .any(|seg| seg.len() >= 24 && looks_like_secret(seg));
+    }
     if tok.chars().all(|c| c.is_ascii_hexdigit()) {
         return false;
     }
@@ -139,5 +147,20 @@ mod tests {
     fn redacts_private_key_block() {
         let s = "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----";
         assert_eq!(redact(s).text, PLACEHOLDER);
+    }
+
+    #[test]
+    fn paths_are_not_secrets() {
+        for p in [
+            "see file:///Users/vas/Projects/SubtextOverlay2/src-tauri/src/AudioCaptureBridge.rs here",
+            "/home/sam/proj/attic/crates/attic-import/tests/fixtures/ClaudeCode7/Session.jsonl",
+            "https://github.com/sksareen/attic/blob/main/crates/attic-store/src/Store2Engine.rs",
+        ] {
+            let r = redact(p);
+            assert_eq!(r.count, 0, "{p} -> {}", r.text);
+        }
+        // A base64 secret with slashes in it is still caught.
+        let r = redact("secret Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MEFCQ0RFRg/9xK2mP4qR7sT1vW3yZ5bN8cD0fG== end");
+        assert_eq!(r.count, 1, "{}", r.text);
     }
 }

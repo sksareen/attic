@@ -295,12 +295,14 @@ fn build(
         .max()
         .unwrap_or(first_ts);
     let title = if title.trim().is_empty() {
-        messages
-            .iter()
-            .filter(|m| m.role == Role::User)
-            .map(|m| m.text.as_str())
-            .find_map(|t| crate::util::title_from_user_text([t], 80))
-            .unwrap_or_default()
+        crate::util::title_from_user_text(
+            messages
+                .iter()
+                .filter(|m| m.role == Role::User)
+                .map(|m| m.text.as_str()),
+            80,
+        )
+        .unwrap_or_default()
     } else {
         title.trim().to_string()
     };

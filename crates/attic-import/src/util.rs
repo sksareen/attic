@@ -357,20 +357,70 @@ pub(crate) fn strip_wrappers(s: &str) -> &str {
 }
 
 /// A title from the first user message that still has text once wrappers are stripped.
+/// If every message is only wrappers, falls back to the first message's text with the
+/// tags removed (so `<command-name>/init</command-name>` gives "/init").
 pub(crate) fn title_from_user_text<'a>(
     texts: impl IntoIterator<Item = &'a str>,
     max: usize,
 ) -> Option<String> {
+    let texts: Vec<&str> = texts.into_iter().collect();
     texts
-        .into_iter()
-        .map(strip_wrappers)
+        .iter()
+        .map(|t| strip_wrappers(t))
         .find(|t| !t.trim().is_empty())
         .map(|t| truncate_title(t, max))
+        .or_else(|| {
+            texts
+                .iter()
+                .map(|t| strip_tags(t))
+                .find(|t| !t.trim().is_empty())
+                .map(|t| truncate_title(&t, max))
+        })
+}
+
+/// Text with every `<tag …>` and `</tag>` marker removed, keeping what is between them.
+pub(crate) fn strip_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        let is_tag = after
+            .trim_start_matches('/')
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic());
+        match (is_tag, after.find('>')) {
+            (true, Some(j)) => {
+                out.push(' ');
+                rest = &after[j + 1..];
+            }
+            _ => {
+                out.push('<');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]
 mod wrapper_tests {
     use super::*;
+
+    #[test]
+    fn wrapper_only_titles_fall_back_to_inner_text() {
+        assert_eq!(
+            title_from_user_text(
+                ["<command-message>init is running</command-message> <command-name>/init</command-name>"],
+                80
+            )
+            .as_deref(),
+            Some("init is running /init")
+        );
+        assert_eq!(strip_tags("a < b <i>c</i>"), "a < b  c ");
+    }
 
     #[test]
     fn strips_leading_wrappers() {

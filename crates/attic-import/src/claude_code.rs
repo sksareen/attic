@@ -173,6 +173,12 @@ fn parse_file(path: &Path, malformed: &mut usize) -> Result<Option<Conversation>
                 .map(|m| m.text.as_str()),
             80,
         )
+        .or_else(|| {
+            messages
+                .iter()
+                .find(|m| m.role == Role::Assistant && !m.text.trim().is_empty())
+                .map(|m| crate::util::truncate_title(m.text.lines().next().unwrap_or(""), 80))
+        })
         .unwrap_or_else(|| "Untitled".into())
     });
     Ok(Some(Conversation {

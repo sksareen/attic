@@ -433,7 +433,7 @@ impl Store {
         let mut st = self.conn.prepare_cached(
             "SELECT role, text, created_at FROM messages WHERE conversation_id = ?1 ORDER BY seq",
         )?;
-        let messages = st
+        let mut messages = st
             .query_map([id], |r| {
                 let role: String = r.get(0)?;
                 Ok(Message {
@@ -443,6 +443,12 @@ impl Store {
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
+        // Messages are stored in arrival order, so a later import that fills gaps (replies
+        // found on a second pass) lands at the end. When every message has a time, show them
+        // by time; the sort is stable, so arrival order breaks ties.
+        if messages.iter().all(|m| m.created_at.is_some()) {
+            messages.sort_by_key(|m| m.created_at);
+        }
         Ok(Some(StoredConversation {
             short_id: short_id.to_string(),
             conversation: Conversation {
