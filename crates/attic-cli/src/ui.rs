@@ -270,7 +270,8 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-/// "today 14:02", "yesterday", "3 days ago", "Mar 5", or "Mar 5, 2024" (UTC).
+/// "today 14:02", "yesterday", "3 days ago", "Mar 5", or "Mar 5, 2024". Pure: callers pass
+/// times already shifted to local time (see [`local_date`]).
 pub fn friendly_date(ms: i64, now_ms: i64) -> String {
     let day = ms.div_euclid(MS_DAY);
     let ago = now_ms.div_euclid(MS_DAY) - day;
@@ -290,6 +291,28 @@ pub fn friendly_date(ms: i64, now_ms: i64) -> String {
             }
         }
     }
+}
+
+/// The local time zone's offset from UTC at `ms`, in ms (0 if it can't be read).
+pub fn local_offset_ms(ms: i64) -> i64 {
+    use chrono::{Local, Offset, TimeZone};
+    Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .map(|t| i64::from(t.offset().fix().local_minus_utc()) * 1000)
+        .unwrap_or(0)
+}
+
+/// [`friendly_date`] in the user's local time zone.
+pub fn local_date(ms: i64) -> String {
+    let now = now_ms();
+    friendly_date(ms + local_offset_ms(ms), now + local_offset_ms(now))
+}
+
+/// "14:02" in the user's local time zone.
+pub fn local_hhmm(ms: i64) -> String {
+    let secs = (ms + local_offset_ms(ms)).div_euclid(1000).rem_euclid(86_400);
+    format!("{:02}:{:02}", secs / 3600, secs % 3600 / 60)
 }
 
 pub fn now_ms() -> i64 {

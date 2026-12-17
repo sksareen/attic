@@ -91,3 +91,23 @@ showed all five.
 - macOS: Downloads is behind Files and Folders permission, so the daemon may see no events without an error (Sync, App).
 - Extension has no icons; Firefox needs host permissions granted by hand (Launch).
 - Sync log shows the file name, not the title, for agent sessions (Surface).
+
+## Phase 4: T3 Code and Antigravity sources, 2026-12-17 (PR 4)
+
+| Worker | Model | Tokens | Tool calls | Wall time |
+|---|---|---|---|---|
+| T3 Code importer | Sonnet | 106,838 | 14 | 2m00s |
+| Antigravity importer | Sonnet | 98,280 | 8 | 1m35s |
+| **Workers total** | | **205,118** | 22 | ran in parallel |
+
+About 5 minutes wall (03:57 to 04:02 UTC). Built from structure dumps taken on Vas's Mac (text redacted).
+78 tests, gate PASS unchanged (corpus sources pinned so new kinds don't move the baseline).
+
+## Phase 5: CLI output restyle, 2026-12-17 (PR 5)
+
+| Worker | Model | Tokens | Tool calls | Wall time |
+|---|---|---|---|---|
+| CLI output | Sonnet | 112,573 | 13 | 2m56s |
+
+About 8 minutes wall including the lead's local-time fix. Asked for by Vas while trying the CLI on the Mac.
+85 tests pass. Running total for workers: 982,403 tokens.

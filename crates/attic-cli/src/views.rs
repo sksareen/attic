@@ -34,8 +34,7 @@ pub fn print_recent(ui: &Ui, hits: &[Hit]) {
         ui.dim(&hits.len().to_string())
     );
     println!();
-    let now = now_ms();
-    let dates: Vec<String> = hits.iter().map(|h| friendly_date(h.updated_at, now)).collect();
+    let dates: Vec<String> = hits.iter().map(|h| local_date(h.updated_at)).collect();
     let names: Vec<String> = hits.iter().map(|h| source_name(h.source.as_str())).collect();
     let dw = dates.iter().map(|d| width(d)).max().unwrap_or(0);
     let nw = names.iter().map(|n| width(n)).max().unwrap_or(0);
@@ -79,7 +78,6 @@ pub fn print_search(ui: &Ui, query: &str, hits: &[Hit], ms: f64) {
         ))
     );
     println!();
-    let now = now_ms();
     let nw = hits.len().to_string().len();
     let indent = " ".repeat(2 + nw + 2);
     for (i, h) in hits.iter().enumerate() {
@@ -94,7 +92,7 @@ pub fn print_search(ui: &Ui, query: &str, hits: &[Hit], ms: f64) {
             ui.dim(&format!(
                 "{} · {} · {}",
                 source_name(h.source.as_str()),
-                friendly_date(h.updated_at, now),
+                local_date(h.updated_at),
                 h.short_id
             ))
         );
@@ -114,7 +112,7 @@ pub fn print_conversation(ui: &Ui, id: &str, c: &Conversation) {
     if let Some(m) = &c.model {
         meta.push(m.clone());
     }
-    meta.push(friendly_date(c.created_at, now_ms()));
+    meta.push(local_date(c.created_at));
     meta.push(id.to_string());
     println!("{}{}", ui.dot(c.source.as_str()), ui.dim(&meta.join(" · ")));
     for m in &c.messages {

@@ -144,8 +144,7 @@ fn daemon(port: u16, downloads: Option<PathBuf>, no_downloads: bool, home: PathB
 }
 
 fn hhmm(v: &Value) -> String {
-    let secs = v["ts"].as_i64().unwrap_or(0) / 1000;
-    format!("{:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60)
+    crate::ui::local_hhmm(v["ts"].as_i64().unwrap_or(0))
 }
 
 fn render(v: &Value, ui: &Ui, sw: usize) -> String {
