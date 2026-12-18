@@ -1,0 +1,116 @@
+[
+  {
+    "id": "gpt-0001",
+    "title": "Rust lifetimes",
+    "create_time": 1700000000.5,
+    "update_time": 1700000300.25,
+    "current_node": "a5",
+    "default_model_slug": "gpt-4o",
+    "mapping": {
+      "root": {"id": "root", "message": null, "parent": null, "children": ["sys"]},
+      "sys": {
+        "id": "sys", "parent": "root", "children": ["u1"],
+        "message": {"id": "sys", "author": {"role": "system"}, "create_time": null,
+          "content": {"content_type": "text", "parts": [""]},
+          "metadata": {"is_visually_hidden_from_conversation": true}}
+      },
+      "u1": {
+        "id": "u1", "parent": "sys", "children": ["a1", "a2"],
+        "message": {"id": "u1", "author": {"role": "user"}, "create_time": 1700000001.25,
+          "content": {"content_type": "text", "parts": ["What is a lifetime in Rust?"]},
+          "metadata": {}}
+      },
+      "a1": {
+        "id": "a1", "parent": "u1", "children": ["u2"],
+        "message": {"id": "a1", "author": {"role": "assistant"}, "create_time": 1700000002.0,
+          "content": {"content_type": "text", "parts": ["ABANDONED old answer"]},
+          "metadata": {"model_slug": "gpt-3.5"}}
+      },
+      "u2": {
+        "id": "u2", "parent": "a1", "children": [],
+        "message": {"id": "u2", "author": {"role": "user"}, "create_time": 1700000003.0,
+          "content": {"content_type": "text", "parts": ["ABANDONED follow-up"]},
+          "metadata": {}}
+      },
+      "a2": {
+        "id": "a2", "parent": "u1", "children": ["u3"],
+        "message": {"id": "a2", "author": {"role": "assistant"}, "create_time": 1700000010.5,
+          "content": {"content_type": "text", "parts": ["A lifetime names how long a reference stays valid."]},
+          "metadata": {"model_slug": "gpt-4o"}}
+      },
+      "u3": {
+        "id": "u3", "parent": "a2", "children": ["h1"],
+        "message": {"id": "u3", "author": {"role": "user"}, "create_time": 1700000020.0,
+          "content": {"content_type": "text", "parts": ["Show an example."]},
+          "metadata": {}}
+      },
+      "h1": {
+        "id": "h1", "parent": "u3", "children": ["c1"],
+        "message": {"id": "h1", "author": {"role": "assistant"}, "create_time": 1700000021.0,
+          "content": {"content_type": "text", "parts": ["internal memory update"]},
+          "metadata": {"is_visually_hidden_from_conversation": true}}
+      },
+      "c1": {
+        "id": "c1", "parent": "h1", "children": ["t1"],
+        "message": {"id": "c1", "author": {"role": "assistant"}, "create_time": 1700000022.0,
+          "content": {"content_type": "code", "language": "unknown", "text": "fn longest<'a>(a: &'a str, b: &'a str) -> &'a str { if a.len() > b.len() { a } else { b } }"},
+          "metadata": {"model_slug": "gpt-4o"}}
+      },
+      "t1": {
+        "id": "t1", "parent": "c1", "children": ["a5"],
+        "message": {"id": "t1", "author": {"role": "tool", "name": "python"}, "create_time": 1700000023.0,
+          "content": {"content_type": "execution_output", "text": "compiled ok"},
+          "metadata": {}}
+      },
+      "a5": {
+        "id": "a5", "parent": "t1", "children": [],
+        "message": {"id": "a5", "author": {"role": "assistant"}, "create_time": 1700000030.0,
+          "content": {"content_type": "text", "parts": ["The `'a` ties both inputs to the output."]},
+          "metadata": {"model_slug": "gpt-4o"}}
+      }
+    }
+  },
+  {
+    "id": "gpt-0002",
+    "title": null,
+    "create_time": 1700100000.0,
+    "update_time": 1700100060.0,
+    "current_node": "b3",
+    "mapping": {
+      "b0": {"id": "b0", "message": null, "parent": null, "children": ["b1"]},
+      "b1": {
+        "id": "b1", "parent": "b0", "children": ["b2"],
+        "message": {"id": "b1", "author": {"role": "user"}, "create_time": 1700100001.0,
+          "content": {"content_type": "multimodal_text", "parts": [
+            {"content_type": "image_asset_pointer", "asset_pointer": "file-service://file-abc", "width": 640, "height": 480},
+            "What is in this picture?"]},
+          "metadata": {}}
+      },
+      "b2": {
+        "id": "b2", "parent": "b1", "children": ["b3"],
+        "message": {"id": "b2", "author": {"role": "assistant"}, "create_time": 1700100002.0,
+          "content": {"content_type": "text", "parts": [""]},
+          "metadata": {}}
+      },
+      "b3": {
+        "id": "b3", "parent": "b2", "children": [],
+        "message": {"id": "b3", "author": {"role": "assistant"}, "create_time": 1700100003.0,
+          "content": {"content_type": "multimodal_text", "parts": [{"text": "A cat on a keyboard."}]},
+          "metadata": {"model_slug": "gpt-4o"}}
+      }
+    }
+  },
+  {
+    "id": "gpt-0003",
+    "title": "Empty",
+    "create_time": 1700200000.0,
+    "update_time": 1700200000.0,
+    "current_node": "z1",
+    "mapping": {
+      "z0": {"id": "z0", "message": null, "parent": null, "children": ["z1"]},
+      "z1": {"id": "z1", "parent": "z0", "children": [],
+        "message": {"id": "z1", "author": {"role": "system"}, "create_time": null,
+          "content": {"content_type": "text", "parts": ["You are ChatGPT"]}, "metadata": {}}}
+    }
+  }
+]

@@ -1,0 +1,9 @@
+{"type":"summary","summary":"Fix FTS5 trigger bug","leafUuid":"leaf-1"}
+{"type":"user","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>Caveat: ignore</local-command-caveat>"},"timestamp":"2025-01-10T09:00:00.000Z","sessionId":"5f0a1c2e-1111-4222-8333-444455556666","cwd":"/home/sam/proj/attic"}
+{"type":"user","message":{"role":"user","content":"Why does the FTS5 trigger fire twice?"},"timestamp":"2025-01-10T09:00:05.000Z","sessionId":"5f0a1c2e-1111-4222-8333-444455556666","cwd":"/home/sam/proj/attic","uuid":"u1"}
+{"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-4","content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"Let me look at the schema."},{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"schema.rs"}}]},"timestamp":"2025-01-10T09:00:10.000Z","sessionId":"5f0a1c2e-1111-4222-8333-444455556666","cwd":"/home/sam/proj/attic","uuid":"a1"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"CREATE TRIGGER ..."}]},"timestamp":"2025-01-10T09:00:11.000Z","sessionId":"5f0a1c2e-1111-4222-8333-444455556666","cwd":"/home/sam/proj/attic","uuid":"u2"}
+{this line is not json
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The trigger is declared twice."}]},"timestamp":"2025-01-10T09:00:20.000Z","sessionId":"5f0a1c2e-1111-4222-8333-444455556666","cwd":"/home/sam/proj/attic","uuid":"a2"}
+{"type":"user","isSidechain":true,"message":{"role":"user","content":"sub-agent prompt"},"timestamp":"2025-01-10T09:00:21.000Z","sessionId":"5f0a1c2e-1111-4222-8333-444455556666","cwd":"/home/sam/proj/attic"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Thanks, please fix it."}]},"timestamp":"2025-01-10T09:01:00.000Z","sessionId":"5f0a1c2e-1111-4222-8333-444455556666","cwd":"/home/sam/proj/attic","uuid":"u3"}

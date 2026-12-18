@@ -1,0 +1,2 @@
+{"type":"user","message":{"role":"user","content":"Add a --json flag to the CLI so that scripts can parse the search output without scraping the human table"},"timestamp":"2025-02-01T14:00:00.000Z","sessionId":"7a7a7a7a-aaaa-4bbb-8ccc-dddd0000eeee","cwd":"/home/sam/proj/attic"}
+{"type":"assistant","message":{"role":"assistant","content":"Done, the flag is wired into `search`."},"timestamp":"2025-02-01T14:00:30.000Z","sessionId":"7a7a7a7a-aaaa-4bbb-8ccc-dddd0000eeee","cwd":"/home/sam/proj/attic"}

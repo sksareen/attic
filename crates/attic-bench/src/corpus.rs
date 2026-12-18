@@ -445,11 +445,16 @@ fn fill(tpl: &str, t: &Topic, rng: &mut Rng) -> String {
         .replace("{d}", rng.pick(t.details))
 }
 
+/// Fixed list (not `SourceKind::ALL`) so adding a source does not change the corpus or the baseline.
 fn sources() -> Vec<SourceKind> {
-    SourceKind::ALL
-        .into_iter()
-        .filter(|k| *k != SourceKind::Fixture)
-        .collect()
+    vec![
+        SourceKind::Chatgpt,
+        SourceKind::Claude,
+        SourceKind::Gemini,
+        SourceKind::ClaudeCode,
+        SourceKind::Codex,
+        SourceKind::Cursor,
+    ]
 }
 
 fn background_messages(t: &Topic, n: usize, rng: &mut Rng, start: i64) -> Vec<Message> {

@@ -11,18 +11,24 @@ pub enum SourceKind {
     ClaudeCode,
     Codex,
     Cursor,
+    /// T3 Code (`~/.t3/userdata/statev2.sqlite`).
+    T3Code,
+    /// Google Antigravity (`~/.gemini/antigravity/conversations/`).
+    Antigravity,
     /// Synthetic data used by tests and the bench.
     Fixture,
 }
 
 impl SourceKind {
-    pub const ALL: [SourceKind; 7] = [
+    pub const ALL: [SourceKind; 9] = [
         SourceKind::Chatgpt,
         SourceKind::Claude,
         SourceKind::Gemini,
         SourceKind::ClaudeCode,
         SourceKind::Codex,
         SourceKind::Cursor,
+        SourceKind::T3Code,
+        SourceKind::Antigravity,
         SourceKind::Fixture,
     ];
 
@@ -34,6 +40,8 @@ impl SourceKind {
             SourceKind::ClaudeCode => "claude-code",
             SourceKind::Codex => "codex",
             SourceKind::Cursor => "cursor",
+            SourceKind::T3Code => "t3-code",
+            SourceKind::Antigravity => "antigravity",
             SourceKind::Fixture => "fixture",
         }
     }
@@ -46,7 +54,11 @@ impl SourceKind {
     pub fn is_coding_agent(self) -> bool {
         matches!(
             self,
-            SourceKind::ClaudeCode | SourceKind::Codex | SourceKind::Cursor
+            SourceKind::ClaudeCode
+                | SourceKind::Codex
+                | SourceKind::Cursor
+                | SourceKind::T3Code
+                | SourceKind::Antigravity
         )
     }
 
@@ -59,6 +71,8 @@ impl SourceKind {
             SourceKind::ClaudeCode => "cc",
             SourceKind::Codex => "cx",
             SourceKind::Cursor => "cu",
+            SourceKind::T3Code => "t3",
+            SourceKind::Antigravity => "ag",
             SourceKind::Fixture => "fx",
         }
     }

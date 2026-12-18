@@ -1,0 +1,20 @@
+[package]
+name = "attic-import"
+description = "Importers for ChatGPT, Claude and Gemini exports and coding-agent histories"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+attic-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+tempfile = "3.27.0"
+time = { version = "0.3.55", features = ["parsing"] }
+walkdir = "3.1.1"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+attic-store.workspace = true

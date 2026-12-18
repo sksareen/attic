@@ -7,6 +7,17 @@ pub trait Embedder: Send + Sync {
     fn name(&self) -> &str;
     fn dim(&self) -> usize;
     fn embed(&self, text: &str) -> Vec<f32>;
+
+    /// Embed a search query. Some models (BGE) want an instruction prefix on
+    /// short queries; the default embeds the text as is.
+    fn embed_query(&self, text: &str) -> Vec<f32> {
+        self.embed(text)
+    }
+
+    /// Embed many documents at once. Models are much faster in batches.
+    fn embed_batch(&self, texts: &[String]) -> Vec<Vec<f32>> {
+        texts.iter().map(|t| self.embed(t)).collect()
+    }
 }
 
 /// Deterministic, dependency-free embedder: hashed bag of word stems.
@@ -58,14 +69,14 @@ impl Embedder for HashEmbedder {
     }
 }
 
-pub(crate) fn normalize(v: &mut [f32]) {
+pub fn normalize(v: &mut [f32]) {
     let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
     if n > 0.0 {
         v.iter_mut().for_each(|x| *x /= n);
     }
 }
 
-pub(crate) fn cosine(a: &[f32], b: &[f32]) -> f32 {
+pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
