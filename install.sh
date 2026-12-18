@@ -36,8 +36,13 @@ case "$arch" in
   *) unsupported "no prebuilt binary for $arch." ;;
 esac
 target="${arch_part}-${os_part}"
+if [ "$target" = "x86_64-apple-darwin" ]; then
+  err "Attic needs an Apple silicon Mac (M1 or later)."
+  err "ONNX Runtime, which Attic uses for local search by meaning, has no build for Intel Macs."
+  exit 1
+fi
 case "$target" in
-  aarch64-apple-darwin|x86_64-apple-darwin|x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu) ;;
+  aarch64-apple-darwin|x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu) ;;
   *) unsupported "no prebuilt binary for $target." ;;
 esac
 

@@ -41,7 +41,7 @@ and dot-folders. Attic puts them in one place you own, and keeps it current.
 
 ## Install
 
-**macOS and Linux**
+**macOS (Apple silicon) and Linux**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sksareen/attic/main/install.sh | sh

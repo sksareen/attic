@@ -4,15 +4,11 @@ class Attic < Formula
   version "VERSION_PLACEHOLDER"
   license "MIT"
 
+  # Apple silicon only: ONNX Runtime has no Intel macOS build.
   on_macos do
-    on_arm do
-      url "https://github.com/sksareen/attic/releases/download/v#{version}/attic-aarch64-apple-darwin.tar.gz"
-      sha256 "SHA256_AARCH64_APPLE_DARWIN"
-    end
-    on_intel do
-      url "https://github.com/sksareen/attic/releases/download/v#{version}/attic-x86_64-apple-darwin.tar.gz"
-      sha256 "SHA256_X86_64_APPLE_DARWIN"
-    end
+    depends_on arch: :arm64
+    url "https://github.com/sksareen/attic/releases/download/v#{version}/attic-aarch64-apple-darwin.tar.gz"
+    sha256 "SHA256_AARCH64_APPLE_DARWIN"
   end
 
   on_linux do
