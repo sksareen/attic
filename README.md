@@ -47,7 +47,8 @@ and dot-folders. Attic puts them in one place you own, and keeps it current.
 curl -fsSL https://raw.githubusercontent.com/sksareen/attic/main/install.sh | sh
 ```
 
-It downloads the release for your platform, checks its SHA-256, and puts `attic`
+Linux builds need glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39). It
+downloads the release for your platform, checks its SHA-256, and puts `attic`
 in `~/.local/bin` (change with `ATTIC_INSTALL_DIR`).
 
 **Homebrew**
@@ -83,11 +84,12 @@ Every command takes `--json` for scripting.
 
 ```sh
 attic sync            # leave running: watches agent folders and ~/Downloads
-attic sync token      # paste into the browser extension's settings
+attic sync pair       # only needed to pair another browser later
 ```
 
 Load the extension from [`extension/`](extension/README.md) in Chrome, Brave, Edge
-or Firefox.
+or Firefox. The first time `attic sync` runs, the extension pairs itself when you
+open it: nothing to copy and paste.
 
 ### Give your agents a memory
 

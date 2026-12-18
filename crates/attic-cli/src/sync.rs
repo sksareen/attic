@@ -27,6 +27,8 @@ pub struct SyncArgs {
 
 #[derive(Subcommand)]
 enum SyncSub {
+    /// Let the browser extension pair itself (open for 10 minutes)
+    Pair,
     /// Print the endpoint token (paste it into the extension's options page)
     Token,
     /// Show the sync log
@@ -57,6 +59,18 @@ pub fn run(args: SyncArgs, home: PathBuf) -> Result<()> {
                 // Bare value so `$(attic sync token)` keeps working.
                 println!("{token}");
             }
+            Ok(())
+        }
+        Some(SyncSub::Pair) => {
+            attic_sync::open_pairing(&home)?;
+            let ui = Ui::detect();
+            println!();
+            println!("  {}", ui.bold("Pairing is open for 10 minutes."));
+            println!(
+                "  {}",
+                ui.dim("With attic sync running, open the Attic extension and it pairs itself.")
+            );
+            println!();
             Ok(())
         }
         Some(SyncSub::Log { n, follow }) => log(&home, n, follow),
@@ -109,6 +123,12 @@ fn daemon(port: u16, downloads: Option<PathBuf>, no_downloads: bool, home: PathB
     print!("{}", ui.kv(&rows, 2));
     println!();
     println!("  {}", ui.dim("Watching for new chats. Press Ctrl-C to stop."));
+    if !home.join("sync-paired").exists() {
+        println!(
+            "  {}",
+            ui.dim("Open the Attic browser extension now and it pairs itself.")
+        );
+    }
     println!();
 
     let cfg = SyncConfig {

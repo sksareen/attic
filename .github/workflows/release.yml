@@ -30,8 +30,12 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             os: macos-latest
+          # Linux: Ubuntu 24.04 (glibc 2.39), not ubuntu-latest, so the binary
+          # runs on current distros. 22.04's GCC 11 can't link the prebuilt
+          # ONNX Runtime, so it links with GCC 14. The result needs glibc 2.38
+          # and GLIBCXX 3.4.31 (Ubuntu 24.04, Debian 13, Fedora 39 and newer).
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: ubuntu-24.04
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
     steps:
@@ -48,8 +52,30 @@ jobs:
       # fastembed uses ort-download-binaries-rustls-tls: the ONNX Runtime
       # library is downloaded at build time and linked in, so no extra system
       # packages are needed on native runners.
+      - name: GCC 14 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q g++-14
+          T=$(echo "${{ matrix.target }}" | tr 'a-z-' 'A-Z_')
+          echo "CARGO_TARGET_${T}_LINKER=g++-14" >> "$GITHUB_ENV"
+          echo "CC=gcc-14" >> "$GITHUB_ENV"
+          echo "CXX=g++-14" >> "$GITHUB_ENV"
+
       - name: Build
         run: cargo build --release --locked -p attic-cli --target ${{ matrix.target }}
+
+      - name: Check glibc floor (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bin="target/${{ matrix.target }}/release/attic"
+          ldd "$bin" || true
+          need=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          cxx=$(objdump -T "$bin" | grep -o 'GLIBCXX_[0-9.]*' | sort -uV | tail -1 || true)
+          echo "needs ${need} ${cxx:-no libstdc++}"
+          # Fail if it needs more than Ubuntu 24.04 has (glibc 2.39, GLIBCXX 3.4.33).
+          printf '%s\n%s\n' "$need" GLIBC_2.39 | sort -V | tail -1 | grep -qx GLIBC_2.39
+          [ -z "$cxx" ] || printf '%s\n%s\n' "$cxx" GLIBCXX_3.4.33 | sort -V | tail -1 | grep -qx GLIBCXX_3.4.33
 
       - name: Package
         shell: bash

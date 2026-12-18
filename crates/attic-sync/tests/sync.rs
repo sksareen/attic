@@ -266,3 +266,42 @@ fn downloads_import_once_and_ignore_others() {
     let key = format!("sync.seen:{}", zip_path.display());
     assert!(store.meta_get(&key).unwrap().is_some());
 }
+
+#[test]
+fn pairing_first_run_then_closed_until_reopened() {
+    let home = tempfile::tempdir().unwrap();
+    let d = Daemon::start(home.path(), None, &[]);
+    let pair = |origin: Option<&str>| {
+        let h: Vec<(&str, String)> = origin.map(|o| ("Origin", o.to_string())).into_iter().collect();
+        d.http("POST", "/v1/pair", &h, b"")
+    };
+
+    // Web pages and non-browser callers without an extension Origin are refused.
+    assert_eq!(pair(None).0, 403);
+    assert_eq!(pair(Some("https://evil.example")).0, 403);
+    // Preflight is allowed for extensions.
+    assert_eq!(
+        d.http("OPTIONS", "/v1/pair", &[("Origin", EXT.into())], b"").0,
+        204
+    );
+
+    // First run: open. The extension gets the token once.
+    let (code, body) = pair(Some(EXT));
+    assert_eq!(code, 200, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["token"], d.token);
+
+    // Closed after one pair.
+    assert_eq!(pair(Some(EXT)).0, 403);
+
+    // `attic sync pair` reopens it.
+    attic_sync::open_pairing(home.path()).unwrap();
+    assert_eq!(pair(Some(EXT)).0, 200);
+    d.stop();
+
+    // A later daemon start does not reopen it.
+    let d = Daemon::start(home.path(), None, &[]);
+    let (code, _) = d.http("POST", "/v1/pair", &[("Origin", EXT.into())], b"");
+    assert_eq!(code, 403);
+    d.stop();
+}

@@ -134,6 +134,38 @@ pub fn load_or_create_token(home: &Path) -> Result<String> {
     Ok(token)
 }
 
+/// How long `attic sync pair` keeps pairing open.
+pub const PAIR_WINDOW: Duration = Duration::from_secs(10 * 60);
+
+fn pair_open_path(home: &Path) -> std::path::PathBuf {
+    home.join("pair-open")
+}
+
+fn paired_path(home: &Path) -> std::path::PathBuf {
+    home.join("sync-paired")
+}
+
+/// Let a browser extension fetch the token for the next [`PAIR_WINDOW`].
+pub fn open_pairing(home: &Path) -> Result<()> {
+    std::fs::create_dir_all(home)?;
+    std::fs::write(pair_open_path(home), b"")?;
+    Ok(())
+}
+
+/// True while `pair-open` exists and is younger than [`PAIR_WINDOW`].
+pub(crate) fn pairing_open(home: &Path) -> bool {
+    std::fs::metadata(pair_open_path(home))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < PAIR_WINDOW)
+}
+
+pub(crate) fn close_pairing(home: &Path) {
+    let _ = std::fs::remove_file(pair_open_path(home));
+    let _ = std::fs::write(paired_path(home), b"");
+}
+
 pub(crate) enum Job {
     /// A coding-agent folder or one history file.
     Agent(std::path::PathBuf),
@@ -150,6 +182,10 @@ pub(crate) enum Job {
 pub fn run(cfg: SyncConfig, shutdown: Shutdown) -> Result<()> {
     std::fs::create_dir_all(&cfg.home)?;
     let token = load_or_create_token(&cfg.home)?;
+    // First run: let the extension pair without any copy and paste.
+    if !paired_path(&cfg.home).exists() {
+        open_pairing(&cfg.home)?;
+    }
     let server = tiny_http::Server::http(("127.0.0.1", cfg.port))
         .map_err(|e| SyncError::Other(format!("cannot listen on 127.0.0.1:{}: {e}", cfg.port)))?;
     let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(cfg.port);
@@ -174,7 +210,8 @@ pub fn run(cfg: SyncConfig, shutdown: Shutdown) -> Result<()> {
     let http = {
         let tx = tx.clone();
         let sd = shutdown.clone();
-        std::thread::spawn(move || endpoint::serve(server, port, token, tx, sd))
+        let home = cfg.home.clone();
+        std::thread::spawn(move || endpoint::serve(server, port, token, home, tx, sd))
     };
     // Watchers first, so nothing changes unseen during the initial pass.
     let watcher = match watch::start(&cfg, tx.clone(), shutdown.clone()) {

@@ -11,8 +11,10 @@ Sends the chat you have open on ChatGPT, Claude or Gemini to your local Attic va
 ## Pair it
 
 1. Run `attic sync` in a terminal and leave it running.
-2. Run `attic sync token` and copy the output.
-3. Open the extension's Settings (popup, "Settings and token"), paste it, Save.
+2. Open the extension's popup. On the daemon's first run it pairs itself: it asks the daemon for its token over `POST /v1/pair`, which only answers browser extensions (web pages can't send a `chrome-extension://` or `moz-extension://` Origin) and closes after one pair.
+3. Pairing another browser later: run `attic sync pair` (open for 10 minutes), then open the popup there.
+
+Manual fallback: `attic sync token`, then paste it under Settings and token.
 
 The popup then shows running, not running, or token wrong, how many chats synced today, per-site toggles and "Sync this chat now".
 

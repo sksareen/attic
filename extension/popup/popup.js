@@ -7,7 +7,7 @@ const LABEL = {
 const HINT = {
   down: 'Start it with attic sync. Chats are queued meanwhile.',
   'bad-token': 'Paste a fresh token from attic sync token in Settings.',
-  'no-token': 'Paste the token from attic sync token in Settings.',
+  'no-token': 'Run attic sync pair in Terminal, then open this again.',
 };
 
 async function refresh() {
@@ -37,6 +37,8 @@ $('now').onclick = async () => {
     const [tab] = await api.tabs.query({ active: true, currentWindow: true });
     const res = await api.tabs.sendMessage(tab.id, { type: 'sync-now' });
     $('msg').textContent = res.ok ? 'Sent to your vault.'
+      : res.kind === 'no-token' ? 'Not paired yet. Saved, and sent once paired.'
+      : res.kind === 'auth' ? 'Token is wrong. Saved, and sent once fixed.'
       : res.queued ? 'Attic is not reachable, saved to retry.'
       : res.reason === 'no-conversation' ? 'Open a saved chat first (the URL needs a chat id).'
       : 'Not sent (' + (res.reason || res.kind || 'unknown') + ').';
