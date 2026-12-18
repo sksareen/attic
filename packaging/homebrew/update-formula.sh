@@ -21,7 +21,7 @@ if ! grep -q VERSION_PLACEHOLDER "$tmp/attic.rb"; then
 fi
 sed "s/VERSION_PLACEHOLDER/${ver}/" "$tmp/attic.rb" > "$tmp/a1"
 
-for t in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+for t in aarch64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
   key=$(printf '%s' "$t" | tr 'a-z-' 'A-Z_')
   curl -fsSL "$base/attic-$t.tar.gz.sha256" -o "$tmp/$t.sha256"
   sum=$(cut -d ' ' -f 1 "$tmp/$t.sha256" | head -n 1)
