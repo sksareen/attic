@@ -28,7 +28,7 @@ pub struct SearchArgs {
     pub from: Option<String>,
     /// Only conversations updated on or after this date, YYYY-MM-DD.
     pub since: Option<String>,
-    /// Also search by meaning (approximate; the local embedder is a stand-in for now).
+    /// Also search by meaning (uses the local model if `attic model pull` has been run).
     pub semantic: Option<bool>,
     /// Maximum hits, default 10, at most 50.
     pub limit: Option<u32>,

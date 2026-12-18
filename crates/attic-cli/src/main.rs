@@ -3,16 +3,20 @@
 mod fmt;
 mod mcp;
 mod sync;
+mod ui;
+mod views;
 
-use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
-use attic_store::{HashEmbedder, Query, Store, VaultStats};
+use attic_embed::BGE_SMALL;
+use attic_store::{Query, Store, VaultStats};
 use clap::{Parser, Subcommand};
 use serde_json::{json, Value};
 
 use fmt::Marks;
+use ui::Ui;
+use views::*;
 
 #[derive(Parser)]
 #[command(
@@ -45,7 +49,7 @@ enum Cmd {
     /// Print one conversation
     Show {
         id: String,
-        /// Clean Markdown
+        /// Print clean Markdown instead of the terminal view
         #[arg(long, conflicts_with = "json")]
         md: bool,
         #[arg(long)]
@@ -58,6 +62,14 @@ enum Cmd {
         from: Option<String>,
         #[arg(long, default_value_t = 10)]
         limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Keys and tokens you pasted into AI chats, so you know what to rotate
+    Secrets {
+        /// Also list random-looking tokens that match no known key shape
+        #[arg(long)]
+        all: bool,
         #[arg(long)]
         json: bool,
     },
@@ -75,6 +87,21 @@ enum Cmd {
     Mcp,
     /// Keep the vault current: watch agent folders and Downloads, serve the browser extension
     Sync(sync::SyncArgs),
+    /// The local model behind search by meaning
+    #[command(subcommand)]
+    Model(ModelCmd),
+}
+
+#[derive(Subcommand)]
+enum ModelCmd {
+    /// Download the model (34 MB, once, from Hugging Face) and embed the vault.
+    /// The only command in attic that uses the network.
+    Pull,
+    /// Show whether the model is installed and how much of the vault is embedded
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn home_dir() -> Result<PathBuf> {
@@ -97,7 +124,7 @@ fn open_store() -> Result<(Store, PathBuf)> {
     let p = vault_path()?;
     let s = Store::open(&p)
         .with_context(|| format!("opening vault {}", p.display()))?
-        .with_embedder(Box::new(HashEmbedder::default()));
+        .with_embedder(attic_embed::best_available(&home_dir()?));
     Ok((s, p))
 }
 
@@ -141,16 +168,90 @@ fn run() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::Import { paths, json } => import(paths, json),
         Cmd::Search { query, limit, json } => search(&query.join(" "), limit, json),
-        Cmd::Show { id, md: _, json } => show(&id, json),
+        Cmd::Show { id, md, json } => show(&id, md, json),
         Cmd::Recent { from, limit, json } => recent(from, limit, json),
+        Cmd::Secrets { all, json } => secrets(all, json),
         Cmd::Stats { json } => stats(json),
         Cmd::Doctor { json } => doctor(json),
         Cmd::Sync(a) => sync::run(a, home_dir()?),
+        Cmd::Model(ModelCmd::Pull) => model_pull(),
+        Cmd::Model(ModelCmd::Status { json }) => model_status(json),
         Cmd::Mcp => {
             let (store, _) = open_store()?;
             mcp::run(store)
         }
     }
+}
+
+fn model_pull() -> Result<()> {
+    let home = home_dir()?;
+    let spec = &BGE_SMALL;
+    println!(
+        "downloading {} ({}) from huggingface.co/{} @ {}",
+        spec.name,
+        fmt::human_bytes(spec.total_bytes()),
+        spec.repo,
+        &spec.revision[..10]
+    );
+    let tty = std::io::IsTerminal::is_terminal(&std::io::stderr());
+    let mut last = 0u64;
+    spec.pull(&home, |file, done, total| {
+        let pct = done * 100 / total.max(1);
+        if tty && (pct != last || done == total) {
+            eprint!("\r  {file:<24} {pct:>3}%");
+            if done == total {
+                eprintln!();
+            }
+        }
+        last = pct;
+    })
+    .map_err(|e| anyhow!("{e}"))?;
+    println!("verified checksums; installed in {}", spec.dir(&home).display());
+    let (mut store, _) = open_store()?;
+    let pending = store.stats().map_err(|e| anyhow!("{e}"))?.conversations;
+    if pending > 0 {
+        println!("embedding the vault for search by meaning (runs on this machine)...");
+    }
+    let t = std::time::Instant::now();
+    let n = store.embed_missing().map_err(|e| anyhow!("{e}"))?;
+    println!("embedded {n} conversations in {:.1}s", t.elapsed().as_secs_f64());
+    Ok(())
+}
+
+fn model_status(json: bool) -> Result<()> {
+    let home = home_dir()?;
+    let spec = &BGE_SMALL;
+    let installed = spec.is_installed(&home);
+    let (store, _) = open_store()?;
+    let total = store.stats().map_err(|e| anyhow!("{e}"))?.conversations;
+    let embedded: i64 = store.connection().query_row(
+        "SELECT COUNT(*) FROM embeddings WHERE model = ?1",
+        [spec.name],
+        |r| r.get(0),
+    )?;
+    if json {
+        print_json(&json!({
+            "model": spec.name,
+            "installed": installed,
+            "path": spec.dir(&home).display().to_string(),
+            "conversations": total,
+            "embedded": embedded,
+        }));
+    } else if installed {
+        println!(
+            "model      {} (installed in {})",
+            spec.name,
+            spec.dir(&home).display()
+        );
+        println!("embedded   {embedded} of {total} conversations");
+    } else {
+        println!("model      not installed; search by meaning uses a word-overlap stand-in");
+        println!(
+            "           run `attic model pull` ({} download)",
+            fmt::human_bytes(spec.total_bytes())
+        );
+    }
+    Ok(())
 }
 
 fn import(paths: Vec<PathBuf>, json: bool) -> Result<()> {
@@ -194,6 +295,8 @@ fn import(paths: Vec<PathBuf>, json: bool) -> Result<()> {
                 "messages_added": s.messages_added,
                 "messages_already_in_vault": s.messages_seen - s.messages_added,
                 "secrets_redacted": s.secrets_redacted,
+                "keys_redacted": s.keys_redacted,
+                "tokens_hidden": s.tokens_hidden,
             })),
             Err(e) => {
                 failed += 1;
@@ -205,24 +308,7 @@ fn import(paths: Vec<PathBuf>, json: bool) -> Result<()> {
     if json {
         print_json(&json!({"notes": notes, "results": results}));
     } else {
-        for n in &notes {
-            println!("{n}");
-        }
-        for r in &results {
-            let path = r["path"].as_str().unwrap_or("");
-            if let Some(e) = r.get("error") {
-                println!("{path}: failed: {}", e.as_str().unwrap_or(""));
-            } else {
-                println!(
-                    "{path} ({}): +{} conversations, +{} messages, {} already in vault, {} secrets redacted",
-                    r["source"].as_str().unwrap_or(""),
-                    r["conversations_added"],
-                    r["messages_added"],
-                    r["messages_already_in_vault"],
-                    r["secrets_redacted"],
-                );
-            }
-        }
+        print_import(&Ui::detect(), &notes, &targets, &results);
     }
     if failed > 0 {
         bail!("{failed} of {} paths could not be imported", targets.len());
@@ -258,43 +344,21 @@ fn search(text: &str, limit: usize, json: bool) -> Result<()> {
         print_json(&json!({"hits": v, "count": hits.len(), "ms": ms}));
         return Ok(());
     }
-    let marks = if std::io::stdout().is_terminal() {
-        Marks::Ansi
-    } else {
-        Marks::Brackets
-    };
-    for h in &hits {
-        println!(
-            "{}  {}  {}  {:.2}",
-            h.source.as_str(),
-            fmt::date(h.updated_at),
-            h.short_id,
-            h.score
-        );
-        println!(
-            "  {}",
-            if h.title.is_empty() {
-                "(untitled)"
-            } else {
-                &h.title
-            }
-        );
-        println!("  {}\n", fmt::snippet(&h.snippet, marks));
-    }
-    println!("{} hits · {:.0} ms", hits.len(), ms);
+    print_search(&Ui::detect(), text, &hits, ms);
     Ok(())
 }
 
-fn show(id: &str, json: bool) -> Result<()> {
+fn show(id: &str, md: bool, json: bool) -> Result<()> {
     let (store, _) = open_store()?;
     let sc = store.get(id.trim()).map_err(|e| anyhow!("{e}"))?.ok_or_else(|| {
         anyhow!("no conversation with id '{id}' (find ids with `attic search` or `attic recent`)")
     })?;
     if json {
         print_json(&fmt::conversation_json(&sc.short_id, &sc.conversation));
-    } else {
-        // Markdown is the readable form for both --md and the default.
+    } else if md {
         print!("{}", fmt::markdown(&sc.short_id, &sc.conversation));
+    } else {
+        print_conversation(&Ui::detect(), &sc.short_id, &sc.conversation);
     }
     Ok(())
 }
@@ -311,18 +375,24 @@ fn recent(from: Option<String>, limit: usize, json: bool) -> Result<()> {
             .collect();
         print_json(&Value::Array(v));
     } else {
-        for h in &hits {
-            println!(
-                "{}  {}  {}  {}",
-                fmt::date(h.updated_at),
-                h.source.as_str(),
-                h.short_id,
-                h.title
-            );
-        }
-        if hits.is_empty() {
-            println!("vault is empty; try `attic import`");
-        }
+        print_recent(&Ui::detect(), &hits);
+    }
+    Ok(())
+}
+
+fn secrets(all: bool, json: bool) -> Result<()> {
+    let (store, _) = open_store()?;
+    let rep = store.secrets().map_err(|e| anyhow!("{e}"))?;
+    let conversations = store.stats().map_err(|e| anyhow!("{e}"))?.conversations;
+    if json {
+        let keys: Vec<_> = rep.iter().filter(|r| all || r.known_kind).collect();
+        print_json(&json!({
+            "secrets": keys,
+            "random_tokens_hidden": if all { 0 } else { rep.len() - keys.len() },
+            "note": "attic never stores the secrets themselves; hint shows a prefix and the last 4 characters",
+        }));
+    } else {
+        print_secrets(&Ui::detect(), &rep, all, conversations);
     }
     Ok(())
 }
@@ -334,13 +404,12 @@ fn stats(json: bool) -> Result<()> {
     if json {
         print_json(&stats_json(&s, Some(bytes)));
     } else {
-        println!("conversations  {}", s.conversations);
-        for (k, n) in &s.by_source {
-            println!("  {k:<12} {n}");
-        }
-        println!("messages       {}", s.messages);
-        println!("embedded       {}", s.embedded);
-        println!("db size        {}", fmt::human_bytes(bytes));
+        print_stats(
+            &Ui::detect(),
+            &s,
+            bytes,
+            store.embedder_name() == Some(BGE_SMALL.name),
+        );
     }
     Ok(())
 }
@@ -351,7 +420,11 @@ fn doctor(json: bool) -> Result<()> {
     let schema = store.schema_version().map_err(|e| anyhow!("{e}"))?;
     let bytes = db_bytes(&path);
     let dirs = attic_import::default_agent_dirs();
-    let embedder = "hash-embedder (stand-in until a local model ships; matches shared words, not meaning)";
+    let embedder = if store.embedder_name() == Some(BGE_SMALL.name) {
+        format!("{} (local model, runs on this machine)", BGE_SMALL.name)
+    } else {
+        "hash stand-in (matches shared words, not meaning); run `attic model pull`".to_string()
+    };
     if json {
         print_json(&json!({
             "vault": path.display().to_string(),
@@ -361,24 +434,12 @@ fn doctor(json: bool) -> Result<()> {
             "messages": s.messages,
             "embedded": s.embedded,
             "embedder": embedder,
-            "network": "attic makes no outbound requests",
+            "network": "attic makes no outbound requests, except `attic model pull` when you run it",
             "agent_dirs": dirs.iter().map(|d| json!({"source": d.kind.as_str(), "path": d.path.display().to_string()})).collect::<Vec<_>>(),
         }));
     } else {
-        println!("vault      {} ({})", path.display(), fmt::human_bytes(bytes));
-        println!("schema     v{schema}");
-        println!(
-            "contents   {} conversations, {} messages, {} embedded",
-            s.conversations, s.messages, s.embedded
-        );
-        println!("embedder   {embedder}");
-        println!("network    attic makes no outbound requests");
-        if dirs.is_empty() {
-            println!("agents     no Claude Code or Codex history found on this machine");
-        }
-        for d in &dirs {
-            println!("agents     {}: {}", d.kind.as_str(), d.path.display());
-        }
+        let local = store.embedder_name() == Some(BGE_SMALL.name);
+        print_doctor(&Ui::detect(), &path, bytes, schema, &s, &dirs, (&embedder, local));
     }
     Ok(())
 }

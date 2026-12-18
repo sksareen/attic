@@ -46,4 +46,19 @@ pub const MIGRATIONS: &[&str] = &[
         value TEXT NOT NULL
     );
     "#,
+    // v2: where secrets were redacted, so `attic secrets` can say which keys to rotate.
+    // Holds no secret: kind, a 12-hex fingerprint and a hint like `sk-proj-…Xa9f`.
+    r#"
+    CREATE TABLE secret_sightings (
+        id              INTEGER PRIMARY KEY,
+        conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        seq             INTEGER NOT NULL,   -- message seq, or -1 for the title
+        kind            TEXT NOT NULL,
+        fingerprint     TEXT NOT NULL,
+        hint            TEXT NOT NULL,
+        seen_at         INTEGER,
+        UNIQUE(conversation_id, seq, fingerprint)
+    );
+    CREATE INDEX secret_sightings_fp ON secret_sightings(fingerprint);
+    "#,
 ];

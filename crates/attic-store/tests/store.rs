@@ -212,7 +212,84 @@ fn reopen_keeps_data_and_schema() {
         s.ingest(&sample()[0]).unwrap();
     }
     let s = Store::open(&path).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 1);
+    assert_eq!(s.schema_version().unwrap(), 2);
     assert_eq!(s.stats().unwrap().conversations, 1);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn messages_found_later_are_shown_in_time_order() {
+    let mut s = Store::open_in_memory().unwrap();
+    let m = |role, text: &str, t| Message {
+        role,
+        text: text.into(),
+        created_at: Some(t),
+    };
+    let mut c = Conversation {
+        source: SourceKind::Antigravity,
+        external_id: "late".into(),
+        title: "t".into(),
+        model: None,
+        created_at: 1,
+        updated_at: 4,
+        messages: vec![m(Role::User, "q1", 1), m(Role::User, "q2", 3)],
+    };
+    s.ingest(&c).unwrap();
+    // A second pass finds the replies.
+    c.messages = vec![
+        m(Role::User, "q1", 1),
+        m(Role::Assistant, "a1", 2),
+        m(Role::User, "q2", 3),
+        m(Role::Assistant, "a2", 4),
+    ];
+    s.ingest(&c).unwrap();
+    let got = s.get(&c.short_id()).unwrap().unwrap().conversation;
+    let texts: Vec<_> = got.messages.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(texts, ["q1", "a1", "q2", "a2"]);
+}
+
+#[test]
+fn secrets_report_groups_by_key_and_holds_no_secret() {
+    let mut s = Store::open_in_memory().unwrap();
+    let key = "sk-proj-abcdefghijklmnopqrstuvwxyz123456";
+    for c in sample() {
+        s.ingest(&c).unwrap();
+    }
+    // The same key pasted again in another chat, plus a GitHub token.
+    let mut c = sample().remove(0);
+    c.external_id = "other".into();
+    c.title = "Deploy script".into();
+    c.messages[0].text = format!("why does {key} fail? also ghp_abcdefghijklmnopqrstuvwxyz0123456789AB");
+    s.ingest(&c).unwrap();
+
+    let rep = s.secrets().unwrap();
+    assert_eq!(rep.len(), 2, "{rep:#?}");
+    let openai = &rep[0];
+    assert_eq!(openai.kind, "OpenAI API key");
+    assert_eq!(openai.hint, "sk-proj-…3456");
+    assert_eq!(openai.chats.len(), 2);
+    assert_eq!(rep[1].kind, "GitHub token");
+    let json = serde_json::to_string(&rep).unwrap();
+    assert!(!json.contains("abcdefghijklmnop"), "{json}");
+
+    // Re-importing records nothing twice.
+    s.ingest(&c).unwrap();
+    assert_eq!(s.secrets().unwrap()[0].times, 2);
+}
+
+#[test]
+fn reimport_fills_secrets_for_messages_stored_earlier() {
+    let mut s = Store::open_in_memory().unwrap();
+    for c in sample() {
+        s.ingest(&c).unwrap();
+    }
+    // Simulate a vault from before sightings were recorded.
+    s.connection()
+        .execute("DELETE FROM secret_sightings", [])
+        .unwrap();
+    assert!(s.secrets().unwrap().is_empty());
+    for c in sample() {
+        s.ingest(&c).unwrap();
+    }
+    assert_eq!(s.secrets().unwrap().len(), 1);
 }
