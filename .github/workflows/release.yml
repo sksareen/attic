@@ -30,12 +30,14 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             os: macos-latest
-          # Linux builds use the oldest supported runner image so the binary
-          # links against an old glibc (2.35) and runs on most distros.
+          # Linux: Ubuntu 24.04 (glibc 2.39), not ubuntu-latest, so the binary
+          # runs on current distros. 22.04's GCC 11 can't link the prebuilt
+          # ONNX Runtime (needs GCC 14's libstdc++), so GCC 14 is installed
+          # and libstdc++ is linked statically.
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-22.04
+            os: ubuntu-24.04
           - target: aarch64-unknown-linux-gnu
-            os: ubuntu-22.04-arm
+            os: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
 
@@ -50,8 +52,30 @@ jobs:
       # fastembed uses ort-download-binaries-rustls-tls: the ONNX Runtime
       # library is downloaded at build time and linked in, so no extra system
       # packages are needed on native runners.
+      - name: GCC 14 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q g++-14
+          T=$(echo "${{ matrix.target }}" | tr 'a-z-' 'A-Z_')
+          echo "CARGO_TARGET_${T}_LINKER=g++-14" >> "$GITHUB_ENV"
+          echo "CC=gcc-14" >> "$GITHUB_ENV"
+          echo "CXX=g++-14" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-static-libstdc++ -C link-arg=-static-libgcc" >> "$GITHUB_ENV"
+
       - name: Build
         run: cargo build --release --locked -p attic-cli --target ${{ matrix.target }}
+
+      - name: Check glibc floor (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bin="target/${{ matrix.target }}/release/attic"
+          ldd "$bin" || true
+          need=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          cxx=$(objdump -T "$bin" | grep -o 'GLIBCXX_[0-9.]*' | sort -uV | tail -1 || true)
+          echo "needs ${need} ${cxx:-no libstdc++}"
+          if [ -n "$cxx" ]; then echo "libstdc++ is linked dynamically"; exit 1; fi
+          printf '%s\n%s\n' "$need" GLIBC_2.39 | sort -V | tail -1 | grep -qx GLIBC_2.39
 
       - name: Package
         shell: bash
