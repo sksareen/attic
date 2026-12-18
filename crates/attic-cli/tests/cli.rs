@@ -268,3 +268,35 @@ fn mcp_handshake_list_and_search() {
     drop(m.child.stdin.take());
     let _ = m.child.wait();
 }
+
+#[test]
+fn secrets_lists_keys_to_rotate_without_the_keys() {
+    let (home, _) = vault();
+    let (out, _, ok) = run(&home, &["secrets"]);
+    assert!(ok && out.contains("No API keys"), "{out}");
+
+    let mut s = Store::open(home.path().join("vault.db")).unwrap();
+    let key = "sk-proj-abcdefghijklmnopqrstuvwxyz12Xa9f";
+    s.ingest(&conv(
+        SourceKind::Chatgpt,
+        "k",
+        "Deploy script fails",
+        &[&format!("my key is {key}, why 401?"), "Rotate that key now."],
+    ))
+    .unwrap();
+    drop(s);
+
+    let (out, _, ok) = run(&home, &["secrets"]);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("OpenAI API key") && out.contains("sk-proj-…Xa9f"),
+        "{out}"
+    );
+    assert!(out.contains("Deploy script fails") && !out.contains(key), "{out}");
+
+    let (out, _, _) = run(&home, &["secrets", "--json"]);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["secrets"][0]["kind"], "OpenAI API key");
+    assert_eq!(v["secrets"][0]["chats"][0]["title"], "Deploy script fails");
+    assert!(!out.contains(key));
+}

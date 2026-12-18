@@ -373,11 +373,29 @@ pub(crate) fn title_from_user_text<'a>(
     max: usize,
 ) -> Option<String> {
     let texts: Vec<&str> = texts.into_iter().collect();
-    texts
+    let candidates: Vec<&str> = texts
         .iter()
         .map(|t| strip_wrappers(t))
-        .find(|t| !t.trim().is_empty())
+        .filter(|t| !t.trim().is_empty())
+        .collect();
+    // Apps that drive an agent (`claude -p`) often send their system prompt as the first
+    // user message. Prefer what the person actually asked.
+    candidates
+        .iter()
+        .find(|t| !looks_like_system_prompt(t))
         .map(|t| truncate_title(t, max))
+        .or_else(|| {
+            // One message with the instructions first and the question last: use the
+            // last paragraph when it is short enough to be the question.
+            candidates.first().map(|t| {
+                let last = t.trim_end().rsplit("\n\n").next().unwrap_or(t).trim();
+                if last.len() < t.trim().len() && last.len() <= 300 && !last.is_empty() {
+                    truncate_title(last, max)
+                } else {
+                    truncate_title(t, max)
+                }
+            })
+        })
         .or_else(|| {
             texts
                 .iter()
@@ -385,6 +403,23 @@ pub(crate) fn title_from_user_text<'a>(
                 .find(|t| !t.trim().is_empty())
                 .map(|t| truncate_title(&t, max))
         })
+}
+
+/// A long instruction block like "You are answering inside …", not a question.
+fn looks_like_system_prompt(t: &str) -> bool {
+    let t = t.trim_start();
+    let lower: String = t.chars().take(40).collect::<String>().to_lowercase();
+    t.len() > 200
+        && [
+            "you are ",
+            "you're ",
+            "# system",
+            "system:",
+            "your role",
+            "act as ",
+        ]
+        .iter()
+        .any(|p| lower.starts_with(p))
 }
 
 /// Text with every `<tag …>` and `</tag>` marker removed, keeping what is between them.
@@ -462,6 +497,33 @@ mod wrapper_tests {
     #[test]
     fn titles_decode_entities() {
         assert_eq!(truncate_title("it&amp;amp;#39;s &lt;ok&gt;", 80), "it's <ok>");
+    }
+
+    #[test]
+    fn system_prompt_first_messages_are_skipped_for_titles() {
+        let sys = format!(
+            "You are answering inside Point, a desktop helper. {}",
+            "Be brief. ".repeat(30)
+        );
+        assert_eq!(
+            title_from_user_text([sys.as_str(), "how do I set up my Brother printer"], 80).as_deref(),
+            Some("how do I set up my Brother printer")
+        );
+        // Only a system prompt: still use it rather than nothing.
+        assert!(title_from_user_text([sys.as_str()], 80)
+            .unwrap()
+            .starts_with("You are answering"));
+        // Instructions and question in one message: the question.
+        let both = format!("{sys}\n\nWhy won't my printer connect to wifi?");
+        assert_eq!(
+            title_from_user_text([both.as_str()], 80).as_deref(),
+            Some("Why won't my printer connect to wifi?")
+        );
+        // A short "you are" question is a question.
+        assert_eq!(
+            title_from_user_text(["you are right, now fix the test", "x"], 80).as_deref(),
+            Some("you are right, now fix the test")
+        );
     }
 
     #[test]

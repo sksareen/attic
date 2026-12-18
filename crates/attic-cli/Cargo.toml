@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 attic-core.workspace = true
 attic-store.workspace = true
+attic-embed.workspace = true
 attic-import = { path = "../attic-import" }
 attic-sync = { path = "../attic-sync" }
 anyhow.workspace = true
