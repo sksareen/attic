@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Attic",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Sends the chat you have open on ChatGPT, Claude or Gemini to your local Attic vault. Nothing leaves your machine.",
   "permissions": ["storage", "alarms"],
   "host_permissions": [
