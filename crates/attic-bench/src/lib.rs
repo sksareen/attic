@@ -5,6 +5,7 @@ pub mod corpus;
 pub mod eval;
 pub mod gate;
 pub mod rng;
+pub mod semantic;
 
 use std::path::PathBuf;
 

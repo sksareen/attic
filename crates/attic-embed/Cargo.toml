@@ -1,0 +1,19 @@
+[package]
+name = "attic-embed"
+description = "Local embedding model for Attic's search by meaning"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+attic-store.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+hex.workspace = true
+# Inference runs on this machine through ONNX Runtime. No hub client: the
+# only network call is `pull`, below, which the user starts explicitly.
+fastembed = { version = "8", default-features = false, features = ["ort-download-binaries-rustls-tls", "fancy-regex"] }
+ureq = "3"
+
+[dev-dependencies]
+tempfile = "3"

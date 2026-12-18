@@ -184,7 +184,7 @@ pub(crate) fn html_to_text(html: &str) -> String {
             }
         }
     }
-    let decoded = decode_entities(&out);
+    let decoded = crate::util::decode_entities(&out);
     // Collapse runs of blank lines and trim each line's trailing space.
     let mut lines: Vec<&str> = Vec::new();
     let mut blank = false;
@@ -201,44 +201,4 @@ pub(crate) fn html_to_text(html: &str) -> String {
         lines.push(l);
     }
     lines.join("\n").trim().to_string()
-}
-
-fn decode_entities(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
-        let decoded = rest.find(';').filter(|&e| e <= 10).and_then(|e| {
-            let ent = &rest[1..e];
-            let ch = match ent {
-                "amp" => Some('&'),
-                "lt" => Some('<'),
-                "gt" => Some('>'),
-                "quot" => Some('"'),
-                "apos" => Some('\''),
-                "nbsp" => Some(' '),
-                _ => ent.strip_prefix('#').and_then(|n| {
-                    let code = match n.strip_prefix(['x', 'X']) {
-                        Some(h) => u32::from_str_radix(h, 16).ok()?,
-                        None => n.parse().ok()?,
-                    };
-                    char::from_u32(code)
-                }),
-            };
-            ch.map(|c| (c, e + 1))
-        });
-        match decoded {
-            Some((c, used)) => {
-                out.push(c);
-                rest = &rest[used..];
-            }
-            None => {
-                out.push('&');
-                rest = &rest[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
 }

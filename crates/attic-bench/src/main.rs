@@ -9,7 +9,10 @@ const USAGE: &str = "usage: attic-bench <quick|full|gate|baseline> [--conversati
   quick     ~5,000 conversations, prints one eval line
   full      100,000 conversations
   gate      run quick and compare with bench/baseline.json (exit 1 on regression)
-  baseline  run quick and write bench/baseline.json";
+  baseline  run quick and write bench/baseline.json
+  semantic  search-by-meaning check: paraphrased queries vs the hash stand-in and
+            the local model [--background N] [--model-home DIR] [--min-ndcg X]
+            (model home defaults to $ATTIC_HOME or ~/.attic; run `attic model pull`)";
 
 fn parse_opts(args: &[String]) -> Result<(Option<usize>, u64)> {
     let (mut n, mut seed) = (None, DEFAULT_SEED);
@@ -41,6 +44,54 @@ fn measure(mode: &str, default_n: usize, args: &[String]) -> Result<Metrics> {
     println!("{}", m.line());
     write_json(&bench_dir().join("results/latest.json"), &m)?;
     Ok(m)
+}
+
+fn semantic(args: &[String]) -> Result<ExitCode> {
+    use attic_bench::semantic;
+    use attic_embed::{LocalEmbedder, BGE_SMALL};
+    use attic_store::HashEmbedder;
+
+    let (mut background, mut home, mut min) = (2_000usize, None, None::<f64>);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().ok_or_else(|| anyhow::anyhow!("missing value for {a}"));
+        match a.as_str() {
+            "--background" => background = val()?.parse()?,
+            "--model-home" => home = Some(std::path::PathBuf::from(val()?)),
+            "--min-ndcg" => min = Some(val()?.parse()?),
+            other => bail!("unknown argument {other}\n{USAGE}"),
+        }
+    }
+    let home = match home {
+        Some(h) => h,
+        None => match std::env::var_os("ATTIC_HOME") {
+            Some(h) => h.into(),
+            None => std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".attic"),
+        },
+    };
+    let floor = semantic::run(Box::new(HashEmbedder::default()), background, DEFAULT_SEED)?;
+    println!("{}", floor.line());
+    let model = match LocalEmbedder::load(&BGE_SMALL, &home) {
+        Ok(m) => m,
+        Err(e) => {
+            println!("model: {e}");
+            return Ok(if min.is_some() {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            });
+        }
+    };
+    let r = semantic::run(Box::new(model), background, DEFAULT_SEED)?;
+    println!("{}", r.line());
+    if let Some(min) = min {
+        if r.ndcg10_hyb < min {
+            println!("semantic FAIL: ndcg10_hyb {:.4} < {min}", r.ndcg10_hyb);
+            return Ok(ExitCode::from(1));
+        }
+        println!("semantic PASS (ndcg10_hyb >= {min})");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn real_main() -> Result<ExitCode> {
@@ -83,6 +134,7 @@ fn real_main() -> Result<ExitCode> {
                 return Ok(ExitCode::from(1));
             }
         }
+        "semantic" => return semantic(rest),
         "-h" | "--help" | "help" => println!("{USAGE}"),
         other => bail!("unknown command {other}\n{USAGE}"),
     }

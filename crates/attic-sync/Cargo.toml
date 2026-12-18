@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 attic-core.workspace = true
 attic-store.workspace = true
+attic-embed.workspace = true
 attic-import = { path = "../attic-import" }
 serde.workspace = true
 serde_json.workspace = true

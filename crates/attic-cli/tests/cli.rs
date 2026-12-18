@@ -75,9 +75,10 @@ fn search_output_is_plain_when_piped() {
     assert!(ok);
     assert!(out.contains(&id), "{out}");
     assert!(out.contains("Choosing SQLite journal mode"));
-    assert!(out.contains('['), "brackets mark matches: {out}");
+    assert!(!out.contains("**"), "piped matches are plain text: {out}");
+    assert!(!out.contains("score"), "{out}");
     assert!(!out.contains('\u{2}') && !out.contains('\x1b'));
-    assert!(out.contains(" hits · "), "{out}");
+    assert!(out.contains(" for \"sqlite wal\" · "), "{out}");
 }
 
 #[test]
@@ -109,6 +110,13 @@ fn semantic_query_runs() {
 #[test]
 fn show_markdown_and_json() {
     let (home, id) = vault();
+    let (plain, _, ok) = run(&home, &["show", &id]);
+    assert!(ok);
+    assert!(
+        plain.contains("Choosing SQLite journal mode") && plain.contains("\nYou\n  Should I use WAL"),
+        "{plain}"
+    );
+    assert!(!plain.contains("**you**") && !plain.contains('\x1b'), "{plain}");
     let (md, _, ok) = run(&home, &["show", &id, "--md"]);
     assert!(ok);
     assert!(md.starts_with("# Choosing SQLite journal mode\n"), "{md}");
@@ -141,7 +149,7 @@ fn recent_stats_doctor() {
 
     let (out, _, ok) = run(&home, &["doctor"]);
     assert!(ok);
-    assert!(out.contains("stand-in") && out.contains("no outbound requests") && out.contains("schema"));
+    assert!(out.contains("stand-in") && out.contains("no outbound requests") && out.contains("Schema"));
     let (out, _, _) = run(&home, &["doctor", "--json"]);
     assert!(serde_json::from_str::<Value>(&out).unwrap()["schema_version"].is_number());
 }
@@ -259,4 +267,36 @@ fn mcp_handshake_list_and_search() {
 
     drop(m.child.stdin.take());
     let _ = m.child.wait();
+}
+
+#[test]
+fn secrets_lists_keys_to_rotate_without_the_keys() {
+    let (home, _) = vault();
+    let (out, _, ok) = run(&home, &["secrets"]);
+    assert!(ok && out.contains("No API keys"), "{out}");
+
+    let mut s = Store::open(home.path().join("vault.db")).unwrap();
+    let key = "sk-proj-abcdefghijklmnopqrstuvwxyz12Xa9f";
+    s.ingest(&conv(
+        SourceKind::Chatgpt,
+        "k",
+        "Deploy script fails",
+        &[&format!("my key is {key}, why 401?"), "Rotate that key now."],
+    ))
+    .unwrap();
+    drop(s);
+
+    let (out, _, ok) = run(&home, &["secrets"]);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("OpenAI API key") && out.contains("sk-proj-…Xa9f"),
+        "{out}"
+    );
+    assert!(out.contains("Deploy script fails") && !out.contains(key), "{out}");
+
+    let (out, _, _) = run(&home, &["secrets", "--json"]);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["secrets"][0]["kind"], "OpenAI API key");
+    assert_eq!(v["secrets"][0]["chats"][0]["title"], "Deploy script fails");
+    assert!(!out.contains(key));
 }
