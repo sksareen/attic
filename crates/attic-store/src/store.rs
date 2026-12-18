@@ -30,6 +30,10 @@ pub struct IngestStats {
     pub messages_seen: usize,
     pub messages_added: usize,
     pub secrets_redacted: usize,
+    /// Distinct real key shapes (OpenAI, GitHub, AWS…) newly redacted, per conversation.
+    pub keys_redacted: usize,
+    /// Random-looking tokens redacted (distinct per conversation).
+    pub tokens_hidden: usize,
 }
 
 impl IngestStats {
@@ -39,7 +43,35 @@ impl IngestStats {
         self.messages_seen += o.messages_seen;
         self.messages_added += o.messages_added;
         self.secrets_redacted += o.secrets_redacted;
+        self.keys_redacted += o.keys_redacted;
+        self.tokens_hidden += o.tokens_hidden;
     }
+}
+
+/// One key that was pasted into chats, and where. Holds no secret: `hint` is
+/// a readable prefix and the last 4 characters (`sk-proj-…Xa9f`).
+#[derive(Debug, Clone, Serialize)]
+pub struct SecretReport {
+    pub fingerprint: String,
+    pub kind: String,
+    pub hint: String,
+    /// False for random-looking tokens that match no known key shape.
+    pub known_kind: bool,
+    /// How many times it appeared (messages and titles).
+    pub times: usize,
+    pub first_seen: Option<i64>,
+    pub last_seen: Option<i64>,
+    pub chats: Vec<SecretChat>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SecretChat {
+    pub short_id: String,
+    pub source: SourceKind,
+    pub title: String,
+    pub updated_at: i64,
+    /// Message positions (`-1` is the title).
+    pub messages: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -79,6 +111,17 @@ pub struct VaultStats {
 
 pub const HIT_START: char = '\u{2}';
 pub const HIT_END: char = '\u{3}';
+
+/// The first `max` characters of `text` on one line, cut at a word, with `…` if cut.
+fn opening(text: &str, max: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    let cut: String = flat.chars().take(max).collect();
+    let cut = cut.rsplit_once(' ').map(|(a, _)| a).unwrap_or(&cut);
+    format!("{cut}…")
+}
 
 pub struct Store {
     conn: Connection,
@@ -164,6 +207,9 @@ impl Store {
 
         let title = redact(&conv.title);
         stats.secrets_redacted += title.count;
+        // Distinct secrets newly redacted from messages: fingerprint -> real key shape.
+        let mut fresh: HashMap<String, bool> = HashMap::new();
+        let mut sightings: Vec<(i64, attic_core::redact::Found, Option<i64>)> = Vec::new();
 
         let existing: Option<(i64, String)> = tx
             .query_row(
@@ -236,8 +282,42 @@ impl Store {
                 if n > 0 {
                     stats.messages_added += 1;
                     stats.secrets_redacted += r.count;
+                    fresh.extend(r.found.iter().map(|f| (f.fingerprint.clone(), f.is_known_kind())));
+                    sightings.extend(r.found.into_iter().map(|f| (seq, f, m.created_at)));
                     seq += 1;
+                } else if !r.found.is_empty() {
+                    // Already stored (and already redacted). Record where its secrets were,
+                    // so re-importing an old export fills in `attic secrets`.
+                    let at: Option<i64> = tx
+                        .query_row("SELECT seq FROM messages WHERE hash = ?1", [&hash], |row| {
+                            row.get(0)
+                        })
+                        .optional()?;
+                    if let Some(at) = at {
+                        sightings.extend(r.found.into_iter().map(|f| (at, f, m.created_at)));
+                    }
                 }
+            }
+        }
+
+        // Titles are usually made from the first message, often cut short, so their
+        // secrets repeat (or truncate) the message's. Count a title's only when no
+        // message had any.
+        if sightings.is_empty() {
+            for f in &title.found {
+                fresh.insert(f.fingerprint.clone(), f.is_known_kind());
+                sightings.push((-1, f.clone(), Some(conv.updated_at)));
+            }
+        }
+        stats.keys_redacted = fresh.values().filter(|k| **k).count();
+        stats.tokens_hidden = fresh.len() - stats.keys_redacted;
+        {
+            let mut ins = tx.prepare_cached(
+                "INSERT OR IGNORE INTO secret_sightings (conversation_id, seq, kind, fingerprint, hint, seen_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for (at, f, when) in &sightings {
+                ins.execute(params![conv_id, at, f.kind, f.fingerprint, f.hint, when])?;
             }
         }
 
@@ -414,6 +494,15 @@ impl Store {
         }
         scored.sort_by(|a, b| b.score.total_cmp(&a.score));
         scored.truncate(q.limit);
+        // No words matched, so there is nothing to highlight: show how the chat opens.
+        let mut first = self.conn.prepare_cached(
+            "SELECT m.text FROM messages m JOIN conversations c ON c.id = m.conversation_id
+             WHERE c.short_id = ?1 ORDER BY m.seq LIMIT 1",
+        )?;
+        for h in &mut scored {
+            let text: Option<String> = first.query_row([&h.short_id], |r| r.get(0)).optional()?;
+            h.snippet = opening(&text.unwrap_or_default(), 160);
+        }
         Ok(scored)
     }
 
@@ -471,6 +560,68 @@ impl Store {
                 messages,
             },
         }))
+    }
+
+    /// Every secret redacted on import, grouped by key (fingerprint), most widely
+    /// pasted first. Holds no secret values: see [`SecretReport`].
+    pub fn secrets(&self) -> Result<Vec<SecretReport>, StoreError> {
+        let mut st = self.conn.prepare(
+            "SELECT s.fingerprint, s.kind, s.hint, s.seq, s.seen_at,
+                    c.short_id, c.source, c.title, c.updated_at
+             FROM secret_sightings s JOIN conversations c ON c.id = s.conversation_id
+             ORDER BY s.fingerprint, c.updated_at DESC, s.seq",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, Option<i64>>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, i64>(8)?,
+            ))
+        })?;
+        let mut out: Vec<SecretReport> = Vec::new();
+        for row in rows {
+            let (fp, kind, hint, seq, seen_at, short_id, src, title, updated_at) = row?;
+            if out.last().map(|r| r.fingerprint != fp).unwrap_or(true) {
+                out.push(SecretReport {
+                    known_kind: kind != attic_core::redact::KIND_RANDOM,
+                    fingerprint: fp,
+                    kind,
+                    hint,
+                    times: 0,
+                    first_seen: None,
+                    last_seen: None,
+                    chats: Vec::new(),
+                });
+            }
+            let r = out.last_mut().expect("pushed above");
+            r.times += 1;
+            let when = seen_at.unwrap_or(updated_at);
+            r.first_seen = Some(r.first_seen.map_or(when, |t| t.min(when)));
+            r.last_seen = Some(r.last_seen.map_or(when, |t| t.max(when)));
+            match r.chats.iter_mut().find(|c| c.short_id == short_id) {
+                Some(c) => c.messages.push(seq),
+                None => r.chats.push(SecretChat {
+                    short_id,
+                    source: SourceKind::parse(&src).unwrap_or(SourceKind::Fixture),
+                    title,
+                    updated_at,
+                    messages: vec![seq],
+                }),
+            }
+        }
+        out.sort_by(|a, b| {
+            b.known_kind
+                .cmp(&a.known_kind)
+                .then(b.chats.len().cmp(&a.chats.len()))
+                .then(b.last_seen.cmp(&a.last_seen))
+        });
+        Ok(out)
     }
 
     pub fn stats(&self) -> Result<VaultStats, StoreError> {

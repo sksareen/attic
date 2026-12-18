@@ -10,32 +10,111 @@ pub const PLACEHOLDER: &str = "[REDACTED]";
 pub struct Redaction {
     pub text: String,
     pub count: usize,
+    /// What was removed, without the secret itself: enough to tell which key
+    /// to rotate. Same order as in the text.
+    pub found: Vec<Found>,
 }
 
-static RULES: Lazy<Vec<Regex>> = Lazy::new(|| {
+/// One redacted secret. Never holds the secret: only its kind, a short
+/// fingerprint (to group repeats of the same key) and a hint like `sk-proj-…Xa9f`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub kind: &'static str,
+    pub fingerprint: String,
+    pub hint: String,
+}
+
+impl Found {
+    /// Real key shapes (OpenAI, GitHub, AWS…), as opposed to a random-looking token.
+    pub fn is_known_kind(&self) -> bool {
+        self.kind != KIND_RANDOM
+    }
+}
+
+/// Kind used for long random tokens that match no known key shape.
+pub const KIND_RANDOM: &str = "Random-looking token";
+
+static RULES: Lazy<Vec<(&'static str, &'static str, Regex)>> = Lazy::new(|| {
+    // (kind, prefix shown in the hint, pattern)
     [
-        // OpenAI / Anthropic style keys
-        r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{20,}",
-        // GitHub tokens
-        r"\bgh[pousr]_[A-Za-z0-9]{30,}",
-        r"\bgithub_pat_[A-Za-z0-9_]{40,}",
-        // AWS access key ids
-        r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
-        // Google API keys
-        r"\bAIza[0-9A-Za-z_\-]{35}",
-        // Slack tokens
-        r"\bxox[abposr]-[A-Za-z0-9\-]{10,}",
-        // Stripe live keys
-        r"\b[rs]k_live_[A-Za-z0-9]{20,}",
-        // Private key blocks
-        r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
-        // JWTs
-        r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}",
+        ("Anthropic API key", "sk-ant-", r"\bsk-ant-[A-Za-z0-9_\-]{20,}"),
+        ("OpenAI API key", "sk-", r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{20,}"),
+        ("GitHub token", "gh", r"\bgh[pousr]_[A-Za-z0-9]{30,}"),
+        ("GitHub token", "github_pat_", r"\bgithub_pat_[A-Za-z0-9_]{40,}"),
+        ("AWS access key", "", r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
+        ("Google API key", "AIza", r"\bAIza[0-9A-Za-z_\-]{35}"),
+        ("Slack token", "xox", r"\bxox[abposr]-[A-Za-z0-9\-]{10,}"),
+        ("Stripe live key", "", r"\b[rs]k_live_[A-Za-z0-9]{20,}"),
+        (
+            "Private key",
+            "",
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
+        ),
+        (
+            "JWT",
+            "eyJ",
+            r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}",
+        ),
     ]
-    .iter()
-    .map(|r| Regex::new(r).expect("valid redaction regex"))
+    .into_iter()
+    .map(|(k, p, r)| (k, p, Regex::new(r).expect("valid redaction regex")))
     .collect()
 });
+
+fn found(kind: &'static str, prefix: &str, secret: &str) -> Found {
+    use sha2::{Digest, Sha256};
+    let fingerprint = hex::encode(&Sha256::digest(secret.as_bytes())[..6]);
+    let hint = match kind {
+        "Private key" => "-----BEGIN … PRIVATE KEY-----".to_string(),
+        "AWS access key" | "Stripe live key" => {
+            let n = secret.len();
+            format!(
+                "{}…{}",
+                &secret[..secret.len().min(8)],
+                &secret[n.saturating_sub(4)..]
+            )
+        }
+        _ => {
+            // Keep the readable prefix (`sk-proj-`, `ghp_`) and the last 4 characters,
+            // the way dashboards show keys.
+            const HEADS: [&str; 17] = [
+                "sk-ant-api03-",
+                "sk-ant-",
+                "sk-proj-",
+                "sk-",
+                "github_pat_",
+                "ghp_",
+                "gho_",
+                "ghu_",
+                "ghs_",
+                "ghr_",
+                "AIza",
+                "xoxb-",
+                "xoxp-",
+                "xoxa-",
+                "xoxo-",
+                "xoxs-",
+                "eyJ",
+            ];
+            let head = if prefix.is_empty() {
+                ""
+            } else {
+                HEADS
+                    .iter()
+                    .find(|h| secret.starts_with(*h))
+                    .copied()
+                    .unwrap_or("")
+            };
+            let tail = &secret[secret.len().saturating_sub(4)..];
+            format!("{head}…{tail}")
+        }
+    };
+    Found {
+        kind,
+        fingerprint,
+        hint,
+    }
+}
 
 static LONG_TOKEN: Lazy<Regex> = Lazy::new(|| Regex::new(r"[A-Za-z0-9_\-+/=]{32,}").unwrap());
 
@@ -131,8 +210,16 @@ fn switches_class_often(tok: &str) -> bool {
 pub fn redact(input: &str) -> Redaction {
     let mut text = input.to_string();
     let mut count = 0;
-    for re in RULES.iter() {
-        let n = re.find_iter(&text).count();
+    let mut finds = Vec::new();
+    for (kind, prefix, re) in RULES.iter() {
+        let before = finds.len();
+        for m in re.find_iter(&text) {
+            finds.push((
+                input.find(m.as_str()).unwrap_or(0),
+                found(kind, prefix, m.as_str()),
+            ));
+        }
+        let n = finds.len() - before;
         if n > 0 {
             count += n;
             text = re.replace_all(&text, PLACEHOLDER).into_owned();
@@ -161,20 +248,33 @@ pub fn redact(input: &str) -> Redaction {
                 .collect();
             // Several random segments means the slashes are part of the secret (base64),
             // not a path: one placeholder reads better than `[REDACTED]/[REDACTED]/…`.
-            if segs.iter().filter(|s| **s == PLACEHOLDER).count() > 1 {
+            let random: Vec<&str> = tok
+                .split('/')
+                .filter(|seg| seg.len() >= 24 && looks_like_secret(seg))
+                .collect();
+            if random.len() > 1 {
                 out.push_str(PLACEHOLDER);
+                finds.push((input.find(tok).unwrap_or(usize::MAX), found(KIND_RANDOM, "", tok)));
             } else {
                 out.push_str(&segs.join("/"));
+                let seg = random.first().copied().unwrap_or(tok);
+                finds.push((input.find(seg).unwrap_or(usize::MAX), found(KIND_RANDOM, "", seg)));
             }
             count += 1;
         } else {
             out.push_str(PLACEHOLDER);
+            finds.push((input.find(tok).unwrap_or(usize::MAX), found(KIND_RANDOM, "", tok)));
             count += 1;
         }
         last = m.end();
     }
     out.push_str(&text[last..]);
-    Redaction { text: out, count }
+    finds.sort_by_key(|(pos, _)| *pos);
+    Redaction {
+        text: out,
+        count,
+        found: finds.into_iter().map(|(_, f)| f).collect(),
+    }
 }
 
 #[cfg(test)]
@@ -194,6 +294,31 @@ mod tests {
             assert_eq!(r.count, 1, "{c} -> {}", r.text);
             assert!(r.text.contains(PLACEHOLDER));
         }
+    }
+
+    #[test]
+    fn reports_what_was_found_without_the_secret() {
+        let key = "sk-proj-abcdefghijklmnopqrstuvwxyz12Xa9f";
+        let r = redact(&format!(
+            "use {key} and ghp_abcdefghijklmnopqrstuvwxyz0123456789AB"
+        ));
+        assert_eq!(r.found.len(), 2);
+        assert_eq!(r.found[0].kind, "OpenAI API key");
+        assert_eq!(r.found[0].hint, "sk-proj-…Xa9f");
+        assert_eq!(r.found[1].kind, "GitHub token");
+        assert_eq!(r.found[1].hint, "ghp_…89AB");
+        assert!(r.found.iter().all(|f| !f.hint.contains("abcdefgh")));
+        // Same key, same fingerprint; different key, different fingerprint.
+        assert_eq!(redact(key).found[0].fingerprint, r.found[0].fingerprint);
+        assert_ne!(r.found[0].fingerprint, r.found[1].fingerprint);
+        let a = redact("sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123");
+        assert_eq!(a.found[0].kind, "Anthropic API key");
+        assert_eq!(a.found[0].hint, "sk-ant-api03-…0123");
+        let aws = redact("aws AKIAIOSFODNN7EXAMPLE end");
+        assert_eq!(aws.found[0].hint, "AKIAIOSF…MPLE");
+        let rnd = redact("password is Zq8Lm3Xv9Tr2Kp7Wn4Bc6Hd1Fg5Js0Ya here");
+        assert_eq!(rnd.found[0].kind, KIND_RANDOM);
+        assert!(!rnd.found[0].is_known_kind());
     }
 
     #[test]

@@ -65,6 +65,14 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Keys and tokens you pasted into AI chats, so you know what to rotate
+    Secrets {
+        /// Also list random-looking tokens that match no known key shape
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Counts by source, messages, embeddings, size on disk
     Stats {
         #[arg(long)]
@@ -162,6 +170,7 @@ fn run() -> Result<()> {
         Cmd::Search { query, limit, json } => search(&query.join(" "), limit, json),
         Cmd::Show { id, md, json } => show(&id, md, json),
         Cmd::Recent { from, limit, json } => recent(from, limit, json),
+        Cmd::Secrets { all, json } => secrets(all, json),
         Cmd::Stats { json } => stats(json),
         Cmd::Doctor { json } => doctor(json),
         Cmd::Sync(a) => sync::run(a, home_dir()?),
@@ -286,6 +295,8 @@ fn import(paths: Vec<PathBuf>, json: bool) -> Result<()> {
                 "messages_added": s.messages_added,
                 "messages_already_in_vault": s.messages_seen - s.messages_added,
                 "secrets_redacted": s.secrets_redacted,
+                "keys_redacted": s.keys_redacted,
+                "tokens_hidden": s.tokens_hidden,
             })),
             Err(e) => {
                 failed += 1;
@@ -369,6 +380,23 @@ fn recent(from: Option<String>, limit: usize, json: bool) -> Result<()> {
     Ok(())
 }
 
+fn secrets(all: bool, json: bool) -> Result<()> {
+    let (store, _) = open_store()?;
+    let rep = store.secrets().map_err(|e| anyhow!("{e}"))?;
+    let conversations = store.stats().map_err(|e| anyhow!("{e}"))?.conversations;
+    if json {
+        let keys: Vec<_> = rep.iter().filter(|r| all || r.known_kind).collect();
+        print_json(&json!({
+            "secrets": keys,
+            "random_tokens_hidden": if all { 0 } else { rep.len() - keys.len() },
+            "note": "attic never stores the secrets themselves; hint shows a prefix and the last 4 characters",
+        }));
+    } else {
+        print_secrets(&Ui::detect(), &rep, all, conversations);
+    }
+    Ok(())
+}
+
 fn stats(json: bool) -> Result<()> {
     let (store, path) = open_store()?;
     let s = store.stats().map_err(|e| anyhow!("{e}"))?;
@@ -376,7 +404,12 @@ fn stats(json: bool) -> Result<()> {
     if json {
         print_json(&stats_json(&s, Some(bytes)));
     } else {
-        print_stats(&Ui::detect(), &s, bytes);
+        print_stats(
+            &Ui::detect(),
+            &s,
+            bytes,
+            store.embedder_name() == Some(BGE_SMALL.name),
+        );
     }
     Ok(())
 }
