@@ -54,3 +54,31 @@ jobs:
           name: bench-latest
           path: bench/results/latest.json
           if-no-files-found: error
+
+  semantic:
+    name: semantic search check
+    runs-on: ubuntu-latest
+    needs: check
+    env:
+      ATTIC_HOME: ${{ github.workspace }}/.attic-ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cache model
+        uses: actions/cache@v4
+        with:
+          path: .attic-ci/models
+          key: attic-model-${{ hashFiles('crates/attic-embed/src/lib.rs') }}
+
+      - name: Pull model (pinned revision, checksums verified)
+        run: cargo run --release -p attic-cli -- model pull
+
+      - name: Real-model unit test
+        run: ATTIC_MODEL_HOME="$ATTIC_HOME" cargo test --release -p attic-embed
+
+      - name: Run attic-bench semantic
+        run: cargo run --release -p attic-bench -- semantic --model-home "$ATTIC_HOME" --min-ndcg 0.6

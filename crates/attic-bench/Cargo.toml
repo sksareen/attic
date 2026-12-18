@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 attic-core.workspace = true
 attic-store.workspace = true
+attic-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true

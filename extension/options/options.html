@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Attic settings</title><link rel="stylesheet" href="../popup/style.css"></head>
+<body><div class="wrap wide">
+  <h1>Attic settings</h1>
+  <div class="card">
+    <p style="margin-top:0">Run <code>attic sync token</code> in a terminal and paste the result here. It stays in this browser profile and is only ever sent to <code>127.0.0.1</code>.</p>
+    <input id="token" type="password" placeholder="Token" autocomplete="off" spellcheck="false">
+    <details style="margin-top:10px"><summary class="muted">Advanced</summary>
+      <p class="muted">Port, if you started <code>attic sync --port</code>.</p>
+      <input id="port" type="number" min="1024" max="65535" placeholder="47823">
+    </details>
+    <p><button id="save">Save</button> <span id="msg" class="muted"></span></p>
+  </div>
+</div><script src="options.js"></script></body></html>

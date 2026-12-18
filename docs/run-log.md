@@ -66,3 +66,75 @@ returned the expected hit.
 - Message dedupe hash collapses identical messages that have no timestamp (Spine).
 - ChatGPT, Claude and Gemini exports are parsed whole in memory; stream large files (Importers).
 - `recent` uses an empty-text search; add a store API (Spine). Any command creates `~/.attic` (Surface).
+
+## Phase 3: Live sync, 2026-12-17
+
+| Worker | Model | Tokens | Tool calls | Wall time |
+|---|---|---|---|---|
+| Sync daemon (`attic-sync`, `attic sync`) | Sonnet | 115,282 | 17 | 4m53s |
+| Browser extension (MV3, ChatGPT/Claude/Gemini) | Sonnet | 100,765 | 11 | 3m21s |
+| **Workers total** | | **216,047** | 28 | ran in parallel |
+
+Phase wall time about 9 minutes (03:40 to 03:49 UTC), including the contract doc and integration. Lead (Opus) tokens not measured.
+Running total for workers: 664,712 tokens.
+
+Gate: PASS, unchanged. 67 Rust tests and 13 extension tests pass.
+
+End to end check: ran `attic sync` against a temp home. The extension's own adapters and sender, driven
+from Node with jsdom over the three site fixtures, posted to the daemon (all 200). Dropping two Claude
+Code session files into the watched folder imported them within the 2 s quiet period. `attic sync log`
+showed all five.
+
+### Handed to later swarms
+- Site selectors are from memory, not captured markup: verify on a real browser and save real fixtures (Bench).
+- No initial scan of Downloads: a zip downloaded while the daemon was off is missed (Sync).
+- macOS: Downloads is behind Files and Folders permission, so the daemon may see no events without an error (Sync, App).
+- Extension has no icons; Firefox needs host permissions granted by hand (Launch).
+- Sync log shows the file name, not the title, for agent sessions (Surface).
+
+## Phase 4: T3 Code and Antigravity sources, 2026-12-17 (PR 4)
+
+| Worker | Model | Tokens | Tool calls | Wall time |
+|---|---|---|---|---|
+| T3 Code importer | Sonnet | 106,838 | 14 | 2m00s |
+| Antigravity importer | Sonnet | 98,280 | 8 | 1m35s |
+| **Workers total** | | **205,118** | 22 | ran in parallel |
+
+About 5 minutes wall (03:57 to 04:02 UTC). Built from structure dumps taken on Vas's Mac (text redacted).
+78 tests, gate PASS unchanged (corpus sources pinned so new kinds don't move the baseline).
+
+## Phase 5: CLI output restyle, 2026-12-17 (PR 5)
+
+| Worker | Model | Tokens | Tool calls | Wall time |
+|---|---|---|---|---|
+| CLI output | Sonnet | 112,573 | 13 | 2m56s |
+
+About 8 minutes wall including the lead's local-time fix. Asked for by Vas while trying the CLI on the Mac.
+85 tests pass. Running total for workers: 982,403 tokens.
+
+### Phase 5 follow-ups from Vas's Mac (lead only, no workers)
+Four rounds of real-machine findings fixed on PR 5 in about 15 minutes: Antigravity replies (field 20.1),
+message order after re-import, opaque Antigravity model ids, wrapper-only and HTML-escaped titles, and
+redaction false positives (467 to 0 real ones on Vas's Claude Code history: paths, URLs, tool and chat
+ids, CamelCase folder names). 91 tests, gate PASS, 0 secrets leaked.
+
+## Phase 6: Local embeddings, 2026-12-17 (PR 6)
+
+| Worker | Model | Tokens | Tool calls | Wall time |
+|---|---|---|---|---|
+| Lead only, no workers (small, sequential job) | Opus | not measured | ~45 | ~25m |
+
+Ran in a cloud environment that allows Hugging Face. Wall time 03:48 to about 04:13 UTC, including a
+three-way model bake-off (~6 minutes of CPU). Worker token total unchanged: 982,403.
+
+Replaced the hash stand-in with bge-small-en-v1.5 (int8 ONNX, 34 MB) behind the `Embedder` trait,
+added `attic model pull` / `attic model status`, and a 40-query paraphrase check (`attic-bench semantic`):
+nDCG@10 hybrid 0.657 with the model vs 0.010 with the stand-in. Gate PASS unchanged (the gate keeps the
+stand-in so CI needs no download; the new `semantic` CI job pulls the model and requires >= 0.6).
+See docs/embeddings.md.
+
+### Handed to later swarms
+- Only the first 512 tokens of a conversation are embedded; chunk long ones (Search).
+- First `attic model pull` on a big vault embeds ~40 conversations/s on 4 CPU cores; show progress (Surface).
+- Semantic-only hits have an empty snippet; pick the best-matching message (Search).
+- English-only model (Search).

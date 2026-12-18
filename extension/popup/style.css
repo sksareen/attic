@@ -1,0 +1,23 @@
+:root { --bg:#faf8f5; --card:#fff; --ink:#2b2622; --muted:#7b736b; --line:#ebe5dd; --accent:#d9783b; --ok:#3f9b6a; --warn:#c98a1b; --bad:#c9503f; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+.wrap { width:320px; padding:16px; }
+.wide { width:auto; max-width:520px; margin:32px auto; }
+h1 { font-size:18px; margin:0 0 12px; }
+h1 small { font-weight:400; color:var(--muted); font-size:13px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px; }
+.row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 0; }
+.dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--muted); margin-right:7px; }
+.dot.ok { background:var(--ok); } .dot.warn { background:var(--warn); } .dot.bad { background:var(--bad); }
+.muted { color:var(--muted); font-size:12.5px; }
+button { font:inherit; border:0; border-radius:999px; padding:8px 14px; background:var(--accent); color:#fff; cursor:pointer; }
+button.ghost { background:#f1ebe3; color:var(--ink); }
+button:disabled { opacity:.55; cursor:default; }
+button.full { width:100%; }
+input[type=password], input[type=text], input[type=number] { width:100%; font:13px ui-monospace,Menlo,monospace; padding:9px 11px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+label.t { display:flex; align-items:center; justify-content:space-between; padding:4px 0; }
+input[type=checkbox] { width:34px; height:20px; appearance:none; background:#ddd5ca; border-radius:999px; position:relative; cursor:pointer; margin:0; transition:background .15s; }
+input[type=checkbox]::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .15s; }
+input[type=checkbox]:checked { background:var(--ok); } input[type=checkbox]:checked::after { left:16px; }
+code { background:#f1ebe3; padding:1px 6px; border-radius:6px; font-size:12.5px; }
+#msg { min-height:18px; margin-top:6px; }

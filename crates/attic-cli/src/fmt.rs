@@ -32,10 +32,6 @@ pub fn iso(ms: i64) -> String {
 
 #[derive(Clone, Copy)]
 pub enum Marks {
-    /// ANSI bold yellow, for a terminal.
-    Ansi,
-    /// `[word]`, for pipes.
-    Brackets,
     /// `**word**`, for Markdown consumers and agents.
     Bold,
 }
@@ -43,8 +39,6 @@ pub enum Marks {
 /// Replace the store's snippet markers and flatten whitespace.
 pub fn snippet(s: &str, marks: Marks) -> String {
     let (open, close) = match marks {
-        Marks::Ansi => ("\x1b[1;33m", "\x1b[0m"),
-        Marks::Brackets => ("[", "]"),
         Marks::Bold => ("**", "**"),
     };
     let flat: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -128,7 +122,6 @@ mod tests {
     #[test]
     fn snippets() {
         let s = format!("a {HIT_START}b{HIT_END}\n c");
-        assert_eq!(snippet(&s, Marks::Brackets), "a [b] c");
         assert_eq!(snippet(&s, Marks::Bold), "a **b** c");
     }
 }
