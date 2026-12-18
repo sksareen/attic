@@ -1,0 +1,24 @@
+[
+  {
+    "header": "Gemini Apps",
+    "title": "Prompted How do I reverse a list in Python?",
+    "titleUrl": "https://gemini.google.com/app/abc",
+    "time": "2024-06-01T12:00:00.123Z",
+    "products": ["Gemini Apps"],
+    "safeHtmlItem": [{"html": "<p>Use <code>list.reverse()</code> or slicing:</p><pre>xs[::-1] &amp;&amp; xs.copy()</pre><ul><li>Fast &lt;O(n)&gt;</li><li>It&#39;s &quot;simple&quot;</li></ul>"}],
+    "subtitles": [{"name": "Attached 1 file"}]
+  },
+  {
+    "header": "Gemini Apps",
+    "title": "Prompted\u00a0What is 2+2?",
+    "time": "2024-06-02T09:15:00.000Z",
+    "products": ["Gemini Apps"],
+    "safeHtmlItem": [{"html": "<p>4</p><br>Done&nbsp;now"}]
+  },
+  {
+    "header": "Gemini Apps",
+    "title": "Gave feedback",
+    "time": "2024-06-02T09:16:00.000Z",
+    "products": ["Gemini Apps"]
+  }
+]

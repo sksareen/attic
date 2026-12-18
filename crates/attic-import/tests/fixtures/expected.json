@@ -1,0 +1,8 @@
+{
+  "chatgpt": {"source": "chatgpt", "conversations": 2, "messages": 8},
+  "chatgpt_split": {"source": "chatgpt", "conversations": 2, "messages": 4},
+  "claude": {"source": "claude", "conversations": 2, "messages": 4},
+  "gemini": {"source": "gemini", "conversations": 2, "messages": 4},
+  "claude_code": {"source": "claude-code", "conversations": 2, "messages": 6},
+  "codex": {"source": "codex", "conversations": 1, "messages": 2}
+}

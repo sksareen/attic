@@ -1,0 +1,18 @@
+[
+  {
+    "conversation_id": "gpt-s-0001",
+    "title": "Split one",
+    "create_time": 1710000000.0,
+    "update_time": 1710000010.0,
+    "current_node": "n2",
+    "mapping": {
+      "n0": {"parent": null, "children": ["n1"], "message": null},
+      "n1": {"parent": "n0", "children": ["n2"],
+        "message": {"author": {"role": "user"}, "create_time": 1710000001.0,
+          "content": {"content_type": "text", "parts": ["First export part"]}, "metadata": {}}},
+      "n2": {"parent": "n1", "children": [],
+        "message": {"author": {"role": "assistant"}, "create_time": 1710000002.0,
+          "content": {"content_type": "text", "parts": ["Got it."]}, "metadata": {"model_slug": "gpt-4"}}}
+    }
+  }
+]
