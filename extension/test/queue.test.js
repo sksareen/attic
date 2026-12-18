@@ -76,10 +76,11 @@ test('401 keeps the chat queued and reports bad-token; 400 drops it', async () =
   assert.equal(r2.queued, false); assert.deepEqual(s2.data.queue || {}, {});
 });
 
-test('missing token queues without any network call; status says no-token', async () => {
+test('missing token: only tries to pair, never sends the chat; status says no-token', async () => {
   const s = setup({ token: '' });
   await s.syncer.submit(conv('a'));
-  assert.equal(s.calls.length, 0);
+  assert.deepEqual(s.calls.map((c) => c.url), ['http://127.0.0.1:47823/v1/pair']);
+  assert.equal(s.calls[0].init.body, undefined);
   assert.equal((await s.syncer.status()).state, 'no-token');
 });
 
@@ -97,4 +98,40 @@ test('created_at stays at first sighting; port override keeps host on 127.0.0.1'
 test('health: down when fetch throws', async () => {
   const s = setup({ responses: ['down'] });
   assert.equal((await s.syncer.status()).state, 'down');
+});
+
+test('no token: pairs with the daemon, stores the token, then sends', async () => {
+  const tok = 'ab'.repeat(32);
+  // Answer /v1/pair with a token, everything else 200.
+  const calls = [];
+  const data = { token: '' };
+  const storage = {
+    get: async (keys) => Object.fromEntries(keys.filter((k) => k in data).map((k) => [k, structuredClone(data[k])])),
+    set: async (o) => Object.assign(data, structuredClone(o)),
+  };
+  const fetch = async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith('/v1/pair')) return { status: 200, ok: true, json: async () => ({ token: tok }) };
+    return { status: 200, ok: true };
+  };
+  const syncer = createSyncer({ fetch, storage });
+  const r = await syncer.submit(conv('a'));
+  assert.equal(r.ok, true);
+  assert.equal(data.token, tok);
+  assert.equal(calls[0].url, 'http://127.0.0.1:47823/v1/pair');
+  assert.equal(calls[1].init.headers.Authorization, 'Bearer ' + tok);
+});
+
+test('no token and pairing closed: queues, as before', async () => {
+  const data = { token: '' };
+  const storage = {
+    get: async (keys) => Object.fromEntries(keys.filter((k) => k in data).map((k) => [k, structuredClone(data[k])])),
+    set: async (o) => Object.assign(data, structuredClone(o)),
+  };
+  const fetch = async () => ({ status: 403, ok: false, json: async () => ({ error: 'pairing is closed' }) });
+  const syncer = createSyncer({ fetch, storage });
+  const r = await syncer.submit(conv('a'));
+  assert.equal(r.kind, 'no-token');
+  assert.equal(r.queued, true);
+  assert.equal(data.token, '');
 });

@@ -83,11 +83,12 @@ Every command takes `--json` for scripting.
 
 ```sh
 attic sync            # leave running: watches agent folders and ~/Downloads
-attic sync token      # paste into the browser extension's settings
+attic sync pair       # only needed to pair another browser later
 ```
 
 Load the extension from [`extension/`](extension/README.md) in Chrome, Brave, Edge
-or Firefox.
+or Firefox. The first time `attic sync` runs, the extension pairs itself when you
+open it: nothing to copy and paste.
 
 ### Give your agents a memory
 

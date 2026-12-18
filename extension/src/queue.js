@@ -12,6 +12,20 @@
       // Host is hardcoded on purpose: this extension never talks to anything but loopback.
       return { token: (token || '').trim(), url: `http://127.0.0.1:${p}` };
     }
+    // No token yet: ask the daemon for it. It only answers while pairing is
+    // open (its first run, or `attic sync pair`) and only to extensions.
+    async function pair(cfg) {
+      if (cfg.token) return cfg;
+      try {
+        const res = await fetch(cfg.url + '/v1/pair', { method: 'POST', signal: signal() });
+        if (res.status !== 200 || typeof res.json !== 'function') return cfg;
+        const { token } = await res.json();
+        if (typeof token !== 'string' || !/^[0-9a-f]{16,}$/.test(token.trim())) return cfg;
+        await storage.set({ token: token.trim() });
+        await storage.remove?.('lastPost');
+        return { ...cfg, token: token.trim() };
+      } catch (e) { return cfg; }
+    }
     const keyOf = (c) => c.source + ':' + c.external_id;
     const today = () => { const d = new Date(now()); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
     const signal = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined);
@@ -73,7 +87,7 @@
         await storage.set({ firstSeen });
       }
       conv = { ...conv, created_at: firstSeen[k], updated_at: now() };
-      const cfg = await base();
+      const cfg = await pair(await base());
       if (!cfg.token) {
         await storage.set({ lastPost: { ts: now(), status: 0, kind: 'no-token' } });
         await enqueue(conv);
@@ -89,7 +103,7 @@
 
     // Retry everything queued, oldest first; stop at the first transient failure.
     async function flush() {
-      const cfg = await base();
+      const cfg = await pair(await base());
       if (!cfg.token) return { sent: 0 };
       const { queue = {} } = await storage.get(['queue']);
       let sent = 0;
@@ -109,6 +123,8 @@
         const res = await fetch(cfg.url + '/v1/health', { signal: signal() });
         if (res.ok) daemon = 'running';
       } catch (e) { /* down */ }
+      const paired = daemon === 'running' && !cfg.token ? await pair(cfg) : cfg;
+      if (paired.token && !cfg.token) { cfg.token = paired.token; await flush(); }
       const { lastPost = null, queue = {}, synced } = await storage.get(['lastPost', 'queue', 'synced']);
       let state = 'ok';
       if (daemon === 'down') state = 'down';
