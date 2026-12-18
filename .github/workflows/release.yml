@@ -30,10 +30,12 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             os: macos-latest
+          # Linux builds use the oldest supported runner image so the binary
+          # links against an old glibc (2.35) and runs on most distros.
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: ubuntu-22.04
           - target: aarch64-unknown-linux-gnu
-            os: ubuntu-24.04-arm
+            os: ubuntu-22.04-arm
     steps:
       - uses: actions/checkout@v4
 
