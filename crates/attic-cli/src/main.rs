@@ -5,6 +5,7 @@ mod mcp;
 mod sync;
 mod ui;
 mod views;
+mod work;
 
 use std::path::{Path, PathBuf};
 
@@ -65,6 +66,20 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// What you and your coding agents are working on now, grouped into projects:
+    /// stopped (needs you), working, for review, done
+    Work {
+        #[command(subcommand)]
+        action: Option<WorkCmd>,
+        /// How far back to look, in hours
+        #[arg(long, default_value_t = 48)]
+        hours: u64,
+        /// Leave out chats whose folder contains this (repeatable)
+        #[arg(long)]
+        hide: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Keys and tokens you pasted into AI chats, so you know what to rotate
     Secrets {
         /// Also list random-looking tokens that match no known key shape
@@ -90,6 +105,14 @@ enum Cmd {
     /// The local model behind search by meaning
     #[command(subcommand)]
     Model(ModelCmd),
+}
+
+#[derive(Subcommand)]
+enum WorkCmd {
+    /// Put a chat in another project (an empty name puts it back)
+    Move { id: String, project: String },
+    /// Mark a chat as looked at, so a finished turn stops asking for review
+    Seen { id: String },
 }
 
 #[derive(Subcommand)]
@@ -170,6 +193,7 @@ fn run() -> Result<()> {
         Cmd::Search { query, limit, json } => search(&query.join(" "), limit, json),
         Cmd::Show { id, md, json } => show(&id, md, json),
         Cmd::Recent { from, limit, json } => recent(from, limit, json),
+        Cmd::Work { action, hours, hide, json } => work_cmd(action, hours, hide, json),
         Cmd::Secrets { all, json } => secrets(all, json),
         Cmd::Stats { json } => stats(json),
         Cmd::Doctor { json } => doctor(json),
@@ -378,6 +402,34 @@ fn recent(from: Option<String>, limit: usize, json: bool) -> Result<()> {
         print_recent(&Ui::detect(), &hits);
     }
     Ok(())
+}
+
+fn work_cmd(action: Option<WorkCmd>, hours: u64, hide: Vec<String>, json: bool) -> Result<()> {
+    let (store, _) = open_store()?;
+    let home = home_dir()?;
+    match action {
+        Some(WorkCmd::Move { id, project }) => {
+            let ext = work::move_chat(&store, &home, &id, &project)?;
+            if json { print_json(&json!({"moved": ext, "project": project})) } else { println!("moved {ext} to {project}") }
+            Ok(())
+        }
+        Some(WorkCmd::Seen { id }) => {
+            let ext = work::mark_seen(&store, &home, &id)?;
+            if json { print_json(&json!({"seen": ext})) }
+            Ok(())
+        }
+        None => {
+            let items = work::board(&store, &home, &work::Options { since_hours: hours.max(1), hide })?;
+            let on = work::now_on(&items);
+            let gs = work::groups(items);
+            if json {
+                print_json(&work::to_json(&gs, on));
+            } else {
+                work::print(&gs, on, std::io::IsTerminal::is_terminal(&std::io::stdout()));
+            }
+            Ok(())
+        }
+    }
 }
 
 fn secrets(all: bool, json: bool) -> Result<()> {

@@ -24,6 +24,7 @@ rmcp = { version = "3", features = ["server", "transport-io"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "signal"] }
 terminal_size.workspace = true
 chrono.workspace = true
+rusqlite.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
