@@ -47,7 +47,8 @@ and dot-folders. Attic puts them in one place you own, and keeps it current.
 curl -fsSL https://raw.githubusercontent.com/sksareen/attic/main/install.sh | sh
 ```
 
-It downloads the release for your platform, checks its SHA-256, and puts `attic`
+Linux builds need glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39). It
+downloads the release for your platform, checks its SHA-256, and puts `attic`
 in `~/.local/bin` (change with `ATTIC_INSTALL_DIR`).
 
 **Homebrew**
