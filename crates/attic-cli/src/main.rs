@@ -193,7 +193,12 @@ fn run() -> Result<()> {
         Cmd::Search { query, limit, json } => search(&query.join(" "), limit, json),
         Cmd::Show { id, md, json } => show(&id, md, json),
         Cmd::Recent { from, limit, json } => recent(from, limit, json),
-        Cmd::Work { action, hours, hide, json } => work_cmd(action, hours, hide, json),
+        Cmd::Work {
+            action,
+            hours,
+            hide,
+            json,
+        } => work_cmd(action, hours, hide, json),
         Cmd::Secrets { all, json } => secrets(all, json),
         Cmd::Stats { json } => stats(json),
         Cmd::Doctor { json } => doctor(json),
@@ -410,16 +415,29 @@ fn work_cmd(action: Option<WorkCmd>, hours: u64, hide: Vec<String>, json: bool) 
     match action {
         Some(WorkCmd::Move { id, project }) => {
             let ext = work::move_chat(&store, &home, &id, &project)?;
-            if json { print_json(&json!({"moved": ext, "project": project})) } else { println!("moved {ext} to {project}") }
+            if json {
+                print_json(&json!({"moved": ext, "project": project}))
+            } else {
+                println!("moved {ext} to {project}")
+            }
             Ok(())
         }
         Some(WorkCmd::Seen { id }) => {
             let ext = work::mark_seen(&store, &home, &id)?;
-            if json { print_json(&json!({"seen": ext})) }
+            if json {
+                print_json(&json!({"seen": ext}))
+            }
             Ok(())
         }
         None => {
-            let items = work::board(&store, &home, &work::Options { since_hours: hours.max(1), hide })?;
+            let items = work::board(
+                &store,
+                &home,
+                &work::Options {
+                    since_hours: hours.max(1),
+                    hide,
+                },
+            )?;
             let on = work::now_on(&items);
             let gs = work::groups(items);
             if json {

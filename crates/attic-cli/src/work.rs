@@ -116,7 +116,11 @@ fn set_in(home: &Path, section: &str, key: &str, value: Value) -> Result<()> {
 /// `attic work move <id> <project>`; an empty project puts the chat back where it would go.
 pub fn move_chat(store: &Store, home: &Path, id: &str, project: &str) -> Result<String> {
     let ext = external_id(store, id)?;
-    let v = if project.trim().is_empty() { Value::Null } else { json!(project.trim()) };
+    let v = if project.trim().is_empty() {
+        Value::Null
+    } else {
+        json!(project.trim())
+    };
     set_in(home, "moves", &ext, v)?;
     Ok(ext)
 }
@@ -160,13 +164,20 @@ pub fn board(store: &Store, home: &Path, opts: &Options) -> Result<Vec<Item>> {
     let records = app_records();
     let files = chat_files(&rows);
     let flags = load_flags(home);
-    let seen = settings.get("seen").and_then(Value::as_object).cloned().unwrap_or_default();
+    let seen = settings
+        .get("seen")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
     let user_home = std::env::var("HOME").unwrap_or_default();
 
     let mut items = Vec::new();
     for row in rows {
         let rec = records.get(&row.external);
-        if rec.map(|r| r.get("isArchived").and_then(Value::as_bool) == Some(true)).unwrap_or(false) {
+        if rec
+            .map(|r| r.get("isArchived").and_then(Value::as_bool) == Some(true))
+            .unwrap_or(false)
+        {
             continue;
         }
         let folder = rec
@@ -178,14 +189,17 @@ pub fn board(store: &Store, home: &Path, opts: &Options) -> Result<Vec<Item>> {
             }
         }
         let file = files.get(&row.external);
-        let mtime = file.and_then(|f| fs::metadata(f).ok()).and_then(|m| m.modified().ok()).map(sys_ms);
+        let mtime = file
+            .and_then(|f| fs::metadata(f).ok())
+            .and_then(|m| m.modified().ok())
+            .map(sys_ms);
         let tail = file.map(|f| read_tail(f)).unwrap_or_default();
         let updated = mtime.unwrap_or(row.updated).max(row.updated.min(now));
 
         // Title: the app's name for it, else your first words.
-        let app_title = rec.and_then(|r| r.get("title").and_then(Value::as_str)).filter(|t| {
-            !t.is_empty() && !t.starts_with("Local session") && !t.starts_with('<')
-        });
+        let app_title = rec
+            .and_then(|r| r.get("title").and_then(Value::as_str))
+            .filter(|t| !t.is_empty() && !t.starts_with("Local session") && !t.starts_with('<'));
         let mut title = match app_title {
             Some(t) => t.to_string(),
             None => your_words(&row.title)
@@ -200,14 +214,31 @@ pub fn board(store: &Store, home: &Path, opts: &Options) -> Result<Vec<Item>> {
         // What the app says about the last turn, if it still describes the last answer.
         let summary = rec.and_then(|r| r.get("postTurnSummary")).filter(|s| {
             let of = s.get("summarizes_uuid").and_then(Value::as_str);
-            let last = rec.and_then(|r| r.get("lastAssistantUuid")).and_then(Value::as_str);
+            let last = rec
+                .and_then(|r| r.get("lastAssistantUuid"))
+                .and_then(Value::as_str);
             of.is_none() || last.is_none() || of == last
         });
-        let cat = summary.and_then(|s| s.get("status_category")).and_then(Value::as_str).unwrap_or("");
-        let summary_detail = summary.and_then(|s| s.get("status_detail")).and_then(Value::as_str).unwrap_or("");
-        let needs = summary.and_then(|s| s.get("needs_action")).and_then(Value::as_str).unwrap_or("");
-        let interrupted = rec.and_then(|r| r.get("interruptedAwaitingPerson")).map(|v| !v.is_null()).unwrap_or(false);
-        let turn_end = rec.and_then(|r| r.get("lastTurnEdgeAt")).and_then(Value::as_i64).unwrap_or(updated);
+        let cat = summary
+            .and_then(|s| s.get("status_category"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let summary_detail = summary
+            .and_then(|s| s.get("status_detail"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let needs = summary
+            .and_then(|s| s.get("needs_action"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let interrupted = rec
+            .and_then(|r| r.get("interruptedAwaitingPerson"))
+            .map(|v| !v.is_null())
+            .unwrap_or(false);
+        let turn_end = rec
+            .and_then(|r| r.get("lastTurnEdgeAt"))
+            .and_then(Value::as_i64)
+            .unwrap_or(updated);
         let you_last = rec
             .and_then(|r| r.get("latestUserFrameAt").and_then(Value::as_i64))
             .or(tail.you_at)
@@ -221,20 +252,42 @@ pub fn board(store: &Store, home: &Path, opts: &Options) -> Result<Vec<Item>> {
 
         let age = now - updated;
         let (status, detail) = if age < WORKING_MS && !tail.ended_turn {
-            let step = tail.last_tool.as_deref().map(|t| format!("Working: {t}")).unwrap_or_else(|| "Working".into());
+            let step = tail
+                .last_tool
+                .as_deref()
+                .map(|t| format!("Working: {t}"))
+                .unwrap_or_else(|| "Working".into());
             (Status::Working, step)
         } else if let Some(f) = &flag {
             (Status::Stopped, f.clone())
         } else if (cat == "blocked" || !needs.is_empty() || interrupted) && age < REVIEW_READY_MS {
-            let d = if !needs.is_empty() { needs } else if !summary_detail.is_empty() { summary_detail } else { "Waiting on you" };
+            let d = if !needs.is_empty() {
+                needs
+            } else if !summary_detail.is_empty() {
+                summary_detail
+            } else {
+                "Waiting on you"
+            };
             (Status::Stopped, format!("Needs you: {d}"))
         } else if age < WORKING_MS {
             (Status::Working, "Working".into())
-        } else if !tail.ended_turn && tail.last_tool.is_some() && age > CUT_OFF_MS && age < REVIEW_READY_MS && rec.is_none() {
-            (Status::Stopped, format!("Stopped mid-step: {}", tail.last_tool.clone().unwrap_or_default()))
+        } else if !tail.ended_turn
+            && tail.last_tool.is_some()
+            && age > CUT_OFF_MS
+            && age < REVIEW_READY_MS
+            && rec.is_none()
+        {
+            (
+                Status::Stopped,
+                format!("Stopped mid-step: {}", tail.last_tool.clone().unwrap_or_default()),
+            )
         } else {
             let finished = if rec.is_some() { turn_end } else { updated };
-            let window = if cat == "review_ready" { REVIEW_READY_MS } else { COMPLETED_MS };
+            let window = if cat == "review_ready" {
+                REVIEW_READY_MS
+            } else {
+                COMPLETED_MS
+            };
             let unseen = finished > looked + 1000;
             let d = if !summary_detail.is_empty() {
                 summary_detail.to_string()
@@ -257,8 +310,13 @@ pub fn board(store: &Store, home: &Path, opts: &Options) -> Result<Vec<Item>> {
             "cursor" => "Cursor",
             _ => "Other",
         };
-        let app_id = rec.and_then(|r| r.get("sessionId")).and_then(Value::as_str).map(String::from);
-        let open_url = app_id.as_ref().map(|a| format!("claude://code/continue?session={a}"));
+        let app_id = rec
+            .and_then(|r| r.get("sessionId"))
+            .and_then(Value::as_str)
+            .map(String::from);
+        let open_url = app_id
+            .as_ref()
+            .map(|a| format!("claude://code/continue?session={a}"));
         items.push(Item {
             id: row.external.clone(),
             short_id: row.short_id,
@@ -317,7 +375,11 @@ fn first_user_words(store: &Store, short_id: &str) -> Option<String> {
              WHERE c.short_id = ? AND m.role = 'user' ORDER BY m.seq LIMIT 8",
         )
         .ok()?;
-    let texts: Vec<String> = st.query_map([short_id], |r| r.get(0)).ok()?.filter_map(|r| r.ok()).collect();
+    let texts: Vec<String> = st
+        .query_map([short_id], |r| r.get(0))
+        .ok()?
+        .filter_map(|r| r.ok())
+        .collect();
     texts.iter().find_map(|t| your_words(t))
 }
 
@@ -333,7 +395,9 @@ fn is_scratch(folder: &str) -> bool {
 
 fn app_records() -> HashMap<String, Value> {
     let mut out = HashMap::new();
-    let Ok(home) = std::env::var("HOME") else { return out };
+    let Ok(home) = std::env::var("HOME") else {
+        return out;
+    };
     let root = Path::new(&home).join("Library/Application Support/Claude/claude-code-sessions");
     let mut stack = vec![root];
     while let Some(dir) = stack.pop() {
@@ -349,13 +413,12 @@ fn app_records() -> HashMap<String, Value> {
                 continue;
             }
             let Ok(b) = fs::read(&p) else { continue };
-            let Ok(v) = serde_json::from_slice::<Value>(&b) else { continue };
+            let Ok(v) = serde_json::from_slice::<Value>(&b) else {
+                continue;
+            };
             if let Some(cli) = v.get("cliSessionId").and_then(Value::as_str) {
                 // Two records for one chat: keep the one active last.
-                let newer = out
-                    .get(cli)
-                    .map(|o: &Value| act(&v) >= act(o))
-                    .unwrap_or(true);
+                let newer = out.get(cli).map(|o: &Value| act(&v) >= act(o)).unwrap_or(true);
                 if newer {
                     out.insert(cli.to_string(), v);
                 }
@@ -373,16 +436,23 @@ fn act(v: &Value) -> i64 {
 
 fn chat_files(rows: &[Row]) -> HashMap<String, PathBuf> {
     let mut out = HashMap::new();
-    let Ok(home) = std::env::var("HOME") else { return out };
+    let Ok(home) = std::env::var("HOME") else {
+        return out;
+    };
     let base = std::env::var("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| Path::new(&home).join(".claude"))
         .join("projects");
-    let wanted: std::collections::HashSet<&str> =
-        rows.iter().filter(|r| r.source == "claude-code").map(|r| r.external.as_str()).collect();
+    let wanted: std::collections::HashSet<&str> = rows
+        .iter()
+        .filter(|r| r.source == "claude-code")
+        .map(|r| r.external.as_str())
+        .collect();
     let Ok(dirs) = fs::read_dir(&base) else { return out };
     for d in dirs.flatten() {
-        let Ok(files) = fs::read_dir(d.path()) else { continue };
+        let Ok(files) = fs::read_dir(d.path()) else {
+            continue;
+        };
         for f in files.flatten() {
             let p = f.path();
             if p.extension().and_then(|e| e.to_str()) != Some("jsonl") {
@@ -423,12 +493,16 @@ fn read_tail(path: &Path) -> Tail {
     let text = String::from_utf8_lossy(&buf);
     let mut decided = false;
     for line in text.lines().rev() {
-        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
         let kind = v.get("type").and_then(Value::as_str).unwrap_or("");
         if kind != "assistant" && kind != "user" {
             continue;
         }
-        if v.get("isSidechain").and_then(Value::as_bool) == Some(true) || v.get("isMeta").and_then(Value::as_bool) == Some(true) {
+        if v.get("isSidechain").and_then(Value::as_bool) == Some(true)
+            || v.get("isMeta").and_then(Value::as_bool) == Some(true)
+        {
             continue;
         }
         let content = v.pointer("/message/content");
@@ -438,9 +512,14 @@ fn read_tail(path: &Path) -> Tail {
             _ => vec![],
         };
         if kind == "assistant" {
-            let tool = blocks.iter().rev().find(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"));
+            let tool = blocks
+                .iter()
+                .rev()
+                .find(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"));
             let text = blocks.iter().rev().find_map(|b| {
-                (b.get("type").and_then(Value::as_str) == Some("text")).then(|| b.get("text").and_then(Value::as_str)).flatten()
+                (b.get("type").and_then(Value::as_str) == Some("text"))
+                    .then(|| b.get("text").and_then(Value::as_str))
+                    .flatten()
             });
             if !decided {
                 decided = true;
@@ -463,7 +542,9 @@ fn read_tail(path: &Path) -> Tail {
                 }
             }
         } else {
-            let is_result = blocks.iter().any(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"));
+            let is_result = blocks
+                .iter()
+                .any(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"));
             if !decided {
                 decided = true;
                 t.ended_turn = false; // your message or a step's result, and no answer yet
@@ -491,7 +572,9 @@ fn step_name(tool: &str) -> String {
 
 fn load_flags(home: &Path) -> HashMap<String, String> {
     let mut out = HashMap::new();
-    let Ok(rd) = fs::read_dir(home.join("flags")) else { return out };
+    let Ok(rd) = fs::read_dir(home.join("flags")) else {
+        return out;
+    };
     for e in rd.flatten() {
         let p = e.path();
         if p.extension().and_then(|x| x.to_str()) != Some("json") {
@@ -500,15 +583,24 @@ fn load_flags(home: &Path) -> HashMap<String, String> {
         let tool = p.file_stem().and_then(|s| s.to_str()).unwrap_or("flag");
         let tool = capitalize(tool);
         let Ok(b) = fs::read(&p) else { continue };
-        let Ok(v) = serde_json::from_slice::<Value>(&b) else { continue };
+        let Ok(v) = serde_json::from_slice::<Value>(&b) else {
+            continue;
+        };
         for f in v.get("flags").and_then(Value::as_array).into_iter().flatten() {
-            let sev = f.get("severity").and_then(Value::as_str).unwrap_or("").to_lowercase();
+            let sev = f
+                .get("severity")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_lowercase();
             if sev != "high" && sev != "critical" {
                 continue;
             }
-            let Some(chat) = f.get("chat").and_then(Value::as_str) else { continue };
+            let Some(chat) = f.get("chat").and_then(Value::as_str) else {
+                continue;
+            };
             let note = f.get("note").and_then(Value::as_str).unwrap_or("flagged");
-            out.entry(chat.to_string()).or_insert_with(|| format!("{tool}: {note}"));
+            out.entry(chat.to_string())
+                .or_insert_with(|| format!("{tool}: {note}"));
         }
     }
     out
@@ -531,7 +623,9 @@ fn is_umbrella(folder: &str, user_home: &str) -> bool {
     if folder == user_home || folder == "/" {
         return true;
     }
-    let Ok(rd) = fs::read_dir(folder) else { return false };
+    let Ok(rd) = fs::read_dir(folder) else {
+        return false;
+    };
     let repos = rd
         .flatten()
         .filter(|e| e.path().is_dir() && e.path().join(".git").exists())
@@ -541,9 +635,21 @@ fn is_umbrella(folder: &str, user_home: &str) -> bool {
 }
 
 fn assign_projects(items: &mut [Item], settings: &Map<String, Value>, user_home: &str) {
-    let names = settings.get("names").and_then(Value::as_object).cloned().unwrap_or_default();
-    let words_cfg = settings.get("words").and_then(Value::as_object).cloned().unwrap_or_default();
-    let moves = settings.get("moves").and_then(Value::as_object).cloned().unwrap_or_default();
+    let names = settings
+        .get("names")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let words_cfg = settings
+        .get("words")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let moves = settings
+        .get("moves")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
     let name_of = |base: &str| -> String {
         names
             .get(base)
@@ -559,11 +665,17 @@ fn assign_projects(items: &mut [Item], settings: &Map<String, Value>, user_home:
     for it in items.iter_mut() {
         let Some(f) = it.folder.clone() else { continue };
         let repo = repo_folder(&f).to_string();
-        let um = *umbrella.entry(repo.clone()).or_insert_with(|| is_umbrella(&repo, user_home));
+        let um = *umbrella
+            .entry(repo.clone())
+            .or_insert_with(|| is_umbrella(&repo, user_home));
         if um {
             continue;
         }
-        let base = Path::new(&repo).file_name().and_then(|s| s.to_str()).unwrap_or("").to_string();
+        let base = Path::new(&repo)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
         if base.is_empty() {
             continue;
         }
@@ -611,8 +723,16 @@ fn count_word(text: &str, word: &str) -> usize {
     let mut from = 0;
     while let Some(i) = text[from..].find(word) {
         let at = from + i;
-        let before = text[..at].chars().last().map(|c| !c.is_alphanumeric()).unwrap_or(true);
-        let after = text[at + word.len()..].chars().next().map(|c| !c.is_alphanumeric()).unwrap_or(true);
+        let before = text[..at]
+            .chars()
+            .last()
+            .map(|c| !c.is_alphanumeric())
+            .unwrap_or(true);
+        let after = text[at + word.len()..]
+            .chars()
+            .next()
+            .map(|c| !c.is_alphanumeric())
+            .unwrap_or(true);
         if before && after {
             n += 1;
         }
@@ -641,7 +761,10 @@ pub fn groups(mut items: Vec<Item>) -> Vec<Group> {
     for it in items {
         by.entry(it.project.clone()).or_default().push(it);
     }
-    let mut gs: Vec<Group> = by.into_iter().map(|(name, items)| Group { name, items }).collect();
+    let mut gs: Vec<Group> = by
+        .into_iter()
+        .map(|(name, items)| Group { name, items })
+        .collect();
     gs.sort_by(|a, b| {
         let key = |g: &Group| {
             (
@@ -659,7 +782,11 @@ pub fn groups(mut items: Vec<Item>) -> Vec<Group> {
 
 /// The project you touched last: where your latest message went.
 pub fn now_on(items: &[Item]) -> Option<String> {
-    items.iter().filter(|i| i.you_last > 0).max_by_key(|i| i.you_last).map(|i| i.project.clone())
+    items
+        .iter()
+        .filter(|i| i.you_last > 0)
+        .max_by_key(|i| i.you_last)
+        .map(|i| i.project.clone())
 }
 
 pub fn to_json(gs: &[Group], now_on: Option<String>) -> Value {
@@ -698,9 +825,19 @@ pub fn print(gs: &[Group], now_on: Option<String>, color: bool) {
             Status::Review => ("32", "●"),
             Status::Done => ("2", "·"),
         };
-        if color { format!("\x1b[{code}m{ch}\x1b[0m") } else { ch.to_string() }
+        if color {
+            format!("\x1b[{code}m{ch}\x1b[0m")
+        } else {
+            ch.to_string()
+        }
     };
-    let dim = |t: &str| if color { format!("\x1b[2m{t}\x1b[0m") } else { t.to_string() };
+    let dim = |t: &str| {
+        if color {
+            format!("\x1b[2m{t}\x1b[0m")
+        } else {
+            t.to_string()
+        }
+    };
     let now = now_ms();
     if let Some(p) = now_on {
         println!("You're on {p}\n");
@@ -710,9 +847,21 @@ pub fn print(gs: &[Group], now_on: Option<String>, color: bool) {
     }
     for g in gs {
         let done = g.count(Status::Done);
-        println!("{}", if color { format!("\x1b[1m{}\x1b[0m", g.name) } else { g.name.clone() });
+        println!(
+            "{}",
+            if color {
+                format!("\x1b[1m{}\x1b[0m", g.name)
+            } else {
+                g.name.clone()
+            }
+        );
         for i in g.items.iter().filter(|i| i.status != Status::Done) {
-            println!("  {} {}  {}", dot(i.status), i.title, dim(&format!("{} · {}", ago(now - i.updated), i.place)));
+            println!(
+                "  {} {}  {}",
+                dot(i.status),
+                i.title,
+                dim(&format!("{} · {}", ago(now - i.updated), i.place))
+            );
             if !i.detail.is_empty() {
                 println!("    {}", dim(&i.detail));
             }
@@ -741,11 +890,15 @@ fn now_ms() -> i64 {
 }
 
 fn sys_ms(t: SystemTime) -> i64 {
-    t.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    t.duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 fn parse_iso_ms(s: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.timestamp_millis())
+    chrono::DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|d| d.timestamp_millis())
 }
 
 fn capitalize(s: &str) -> String {
@@ -780,10 +933,23 @@ pub fn your_words(raw: &str) -> Option<String> {
     {
         return None;
     }
-    if t.starts_with("<wake") || t.starts_with("<coordinator-relay") || t.starts_with("<relay") || t.starts_with("The note below") || t.starts_with("A message from") {
+    if t.starts_with("<wake")
+        || t.starts_with("<coordinator-relay")
+        || t.starts_with("<relay")
+        || t.starts_with("The note below")
+        || t.starts_with("A message from")
+    {
         let cited = between_tags(t, true);
-        let msgs = if cited.is_empty() { between_tags(t, false) } else { cited };
-        return msgs.into_iter().next().map(|m| unescape(&m)).filter(|m| !m.is_empty());
+        let msgs = if cited.is_empty() {
+            between_tags(t, false)
+        } else {
+            cited
+        };
+        return msgs
+            .into_iter()
+            .next()
+            .map(|m| unescape(&m))
+            .filter(|m| !m.is_empty());
     }
     let stripped = drop_attachments(&strip_tags(t));
     let s = unescape(stripped.trim());
@@ -797,7 +963,13 @@ fn between_tags(t: &str, user_only: bool) -> Vec<String> {
     let mut rest = t;
     while let Some(i) = rest.find('<') {
         let after = &rest[i + 1..];
-        let tag = if after.starts_with("message") { "message" } else if after.starts_with("cited") { "cited" } else { "" };
+        let tag = if after.starts_with("message") {
+            "message"
+        } else if after.starts_with("cited") {
+            "cited"
+        } else {
+            ""
+        };
         if tag.is_empty() {
             rest = after;
             continue;
@@ -821,7 +993,13 @@ fn between_tags(t: &str, user_only: bool) -> Vec<String> {
 /// Pasted files (`@"/path/…"`, `@/path`) and `[Image #1]` markers say nothing about the chat.
 fn drop_attachments(t: &str) -> String {
     t.split_whitespace()
-        .filter(|w| !(w.starts_with("@\"") || w.starts_with("@/") || w.starts_with("@~") || w.starts_with("[Image") || w.starts_with('#') && w.ends_with(']')))
+        .filter(|w| {
+            !(w.starts_with("@\"")
+                || w.starts_with("@/")
+                || w.starts_with("@~")
+                || w.starts_with("[Image")
+                || w.starts_with('#') && w.ends_with(']'))
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -841,7 +1019,11 @@ fn strip_tags(t: &str) -> String {
 }
 
 fn unescape(s: &str) -> String {
-    s.replace("&#39;", "'").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    s.replace("&#39;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
 }
 
 #[cfg(test)]
@@ -862,8 +1044,14 @@ mod tests {
 
     #[test]
     fn drops_pasted_files_from_titles() {
-        assert_eq!(your_words("@\"/Users/x/a.png\" fix the menu").as_deref(), Some("fix the menu"));
-        assert_eq!(your_words("This session is being continued from a previous conversation"), None);
+        assert_eq!(
+            your_words("@\"/Users/x/a.png\" fix the menu").as_deref(),
+            Some("fix the menu")
+        );
+        assert_eq!(
+            your_words("This session is being continued from a previous conversation"),
+            None
+        );
     }
 
     #[test]
@@ -890,7 +1078,11 @@ mod tests {
             flag: None,
             project: p.into(),
         };
-        let gs = groups(vec![mk("A", Status::Working), mk("B", Status::Stopped), mk("C", Status::Review)]);
+        let gs = groups(vec![
+            mk("A", Status::Working),
+            mk("B", Status::Stopped),
+            mk("C", Status::Review),
+        ]);
         let names: Vec<_> = gs.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names, ["B", "C", "A"]);
     }

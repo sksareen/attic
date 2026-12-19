@@ -247,7 +247,10 @@ fn downloads_import_once_and_ignore_others() {
     std::fs::write(dl.path().join("readme.txt"), b"hi").unwrap();
     let zip_path = dl.path().join("export.zip");
     chatgpt_zip(&zip_path);
-    wait_until("downloads import", || vault_messages(home.path()) > 0);
+    // The log line is written just after the ingest commits, so wait for both.
+    wait_until("downloads import", || {
+        vault_messages(home.path()) > 0 && log_lines(home.path()) > 0
+    });
     let n = vault_messages(home.path());
     assert_eq!(log_lines(home.path()), 1);
     let mtime = std::fs::metadata(&zip_path).unwrap().modified().unwrap();
