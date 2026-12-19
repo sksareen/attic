@@ -2,6 +2,9 @@
 
 Thanks for looking at Attic. It is pre-alpha, so expect things to move.
 
+By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report
+security problems privately, as described in [SECURITY.md](SECURITY.md).
+
 ## Build and test
 
 ```sh
@@ -37,3 +40,15 @@ Attic keeps your data on your machine. Contributions must follow these rules:
 
 - No network calls in product code, except an explicit, user-initiated model download.
 - Redaction runs before anything is written to the vault.
+
+## Changelog
+
+Add a line under *Unreleased* in [CHANGELOG.md](CHANGELOG.md) for anything a user
+would notice.
+
+## Releasing
+
+1. Move *Unreleased* in `CHANGELOG.md` to the new version with today's date.
+2. Bump `version` in `Cargo.toml` and `extension/manifest.json`.
+3. Tag `vX.Y.Z` on `main` and push the tag. The release workflow builds macOS and
+   Linux binaries with SHA-256 checksums.

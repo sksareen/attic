@@ -1,5 +1,9 @@
 # Attic
 
+[![CI](https://github.com/sksareen/attic/actions/workflows/ci.yml/badge.svg)](https://github.com/sksareen/attic/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/sksareen/attic)](https://github.com/sksareen/attic/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **Every AI chat you've ever had, searchable in one place, on your machine.**
 
 Attic pulls your conversations out of ChatGPT, Claude, Gemini, Claude Code, Codex,
@@ -50,12 +54,6 @@ curl -fsSL https://raw.githubusercontent.com/sksareen/attic/main/install.sh | sh
 Linux builds need glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39). It
 downloads the release for your platform, checks its SHA-256, and puts `attic`
 in `~/.local/bin` (change with `ATTIC_INSTALL_DIR`).
-
-**Homebrew**
-
-```sh
-brew install sksareen/tap/attic
-```
 
 **From source** (stable Rust)
 
@@ -138,7 +136,13 @@ secrets. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/](docs/).
 ## Status
 
 Early. The vault format may change before 1.0, with migrations. Keep your original
-exports.
+exports. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
+
+## Contributing and security
+
+Bug reports and pull requests are welcome: start with
+[CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privately, as
+described in [SECURITY.md](SECURITY.md).
 
 ## License
 
