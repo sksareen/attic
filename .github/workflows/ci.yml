@@ -69,7 +69,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Cache model
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .attic-ci/models
           key: attic-model-${{ hashFiles('crates/attic-embed/src/lib.rs') }}
