@@ -212,21 +212,23 @@ struct SearchResults: View {
 struct WorkSection: View {
     @EnvironmentObject var store: AtticStore
     let board: WorkBoard
-    @State private var showReview = false
+    @AppStorage(Folds.key) private var folds = ""
 
     private var open: [(String, WorkItem)] {
         board.projects.flatMap { p in p.items.map { (p.name, $0) } }
     }
 
+    /// "For review" starts folded; opening it is remembered.
+    private var showReview: Bool { Folds.isFolded(folds, "section:review-open") }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                SectionLabel(title: "Work", icon: "hammer")
-                Spacer()
+            FoldHeader(title: "Work", icon: "hammer", id: "section:work") {
                 if let now = board.now_on {
                     Text("You're on \(now)").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
+            if !Folds.isFolded(folds, "section:work") {
             HStack(spacing: 6) {
                 CountChip(n: board.counts.stopped, label: "need you", color: Theme.stop)
                 CountChip(n: board.counts.working, label: "working", color: Theme.color(.working))
@@ -240,7 +242,7 @@ struct WorkSection: View {
             let review = open.filter { $0.1.status == .review }
             if !review.isEmpty {
                 Button {
-                    withAnimation(.easeOut(duration: 0.15)) { showReview.toggle() }
+                    withAnimation(.easeOut(duration: 0.15)) { folds = Folds.toggled(folds, "section:review-open") }
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "chevron.right")
@@ -261,10 +263,11 @@ struct WorkSection: View {
                 if showReview {
                     VStack(spacing: 10) {
                         ForEach(byApp(Array(review.prefix(20))), id: \.0) { app, rows in
-                            AppGroup(app: app, rows: rows)
+                            AppGroup(app: app, rows: rows, scope: "review")
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -289,10 +292,22 @@ struct AppGroup: View {
     @EnvironmentObject var store: AtticStore
     let app: String
     let rows: [(String, WorkItem)]
+    var scope = "active"
+    @AppStorage(Folds.key) private var folds = ""
+
+    private var foldID: String { "app:\(scope):\(app)" }
+    private var folded: Bool { Folds.isFolded(folds, foldID) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeOut(duration: 0.15)) { folds = Folds.toggled(folds, foldID) }
+            } label: {
             HStack(spacing: 8) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .bold))
+                    .rotationEffect(.degrees(folded ? 0 : 90))
+                    .foregroundStyle(.secondary)
                 AppLogo(app: app, size: 20)
                 Text(app).font(.system(size: 13, weight: .semibold))
                 Spacer(minLength: 0)
@@ -311,10 +326,16 @@ struct AppGroup: View {
                     .background(Capsule().fill(Color.primary.opacity(0.07)))
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
-            Divider().opacity(0.6)
-            ForEach(Array(rows.enumerated()), id: \.element.1.id) { i, row in
-                if i > 0 { Divider().padding(.leading, 30).opacity(0.5) }
-                WorkRow(project: row.0, item: row.1) { store.openWork(row.1) }
+            .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(folded ? "Show \(app) chats" : "Hide \(app) chats")
+            if !folded {
+                Divider().opacity(0.6)
+                ForEach(Array(rows.enumerated()), id: \.element.1.id) { i, row in
+                    if i > 0 { Divider().padding(.leading, 30).opacity(0.5) }
+                    WorkRow(project: row.0, item: row.1) { store.openWork(row.1) }
+                }
             }
         }
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
@@ -478,18 +499,21 @@ struct SecretsCard: View {
 struct RecentSection: View {
     @EnvironmentObject var store: AtticStore
     let chats: [RecentChat]
+    @AppStorage(Folds.key) private var folds = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(title: "Recent", icon: "clock")
-            if chats.isEmpty {
-                Text("No chats yet. Use Import now (right-click the icon) or chat in your browser with the Attic extension.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(chats) { c in
-                ChatRow(source: c.source, title: c.title, detail: nil, trailing: Fmt.when(c.date)) {
-                    store.open(id: c.id)
+            FoldHeader(title: "Recent", icon: "clock", id: "section:recent")
+            if !Folds.isFolded(folds, "section:recent") {
+                if chats.isEmpty {
+                    Text("No chats yet. Use Import now (right-click the icon) or chat in your browser with the Attic extension.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(chats) { c in
+                    ChatRow(source: c.source, title: c.title, detail: nil, trailing: Fmt.when(c.date)) {
+                        store.open(id: c.id)
+                    }
                 }
             }
         }
@@ -568,10 +592,14 @@ struct SourceBadge: View {
 
 struct SourcesCard: View {
     let stats: Stats
+    @AppStorage(Folds.key) private var folds = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(title: "In your vault", icon: "archivebox")
+            FoldHeader(title: "In your vault", icon: "archivebox", id: "section:vault") {
+                Text(Fmt.count(stats.conversations, "chat", "chats")).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            if !Folds.isFolded(folds, "section:vault") {
             let cols = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
             LazyVGrid(columns: cols, alignment: .leading, spacing: 6) {
                 ForEach(stats.by_source.sorted { $0.conversations > $1.conversations }, id: \.source) { s in
@@ -586,6 +614,7 @@ struct SourcesCard: View {
             }
             Text("\(Fmt.count(stats.messages, "message", "messages")) · \(Fmt.bytes(stats.db_bytes)) · searchable by meaning: \(stats.embedded == stats.conversations ? "all" : "\(stats.embedded)")")
                 .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card))
@@ -594,10 +623,12 @@ struct SourcesCard: View {
 
 struct SyncActivity: View {
     let lines: [LogLine]
+    @AppStorage(Folds.key) private var folds = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionLabel(title: "Sync activity", icon: "arrow.triangle.2.circlepath")
+            FoldHeader(title: "Sync activity", icon: "arrow.triangle.2.circlepath", id: "section:sync")
+            if !Folds.isFolded(folds, "section:sync") {
             if lines.isEmpty {
                 Text("Nothing synced yet.").font(.system(size: 12)).foregroundStyle(.secondary)
             }
@@ -616,11 +647,59 @@ struct SyncActivity: View {
                     Spacer(minLength: 0)
                 }
             }
+            }
         }
     }
 }
 
 // ─── Shared bits ────────────────────────────────────────────────────────────
+
+/// Which sections and app cards are collapsed, remembered across launches.
+/// Stored as one newline-separated string under "collapsed".
+enum Folds {
+    static let key = "collapsed"
+    static func isFolded(_ raw: String, _ id: String) -> Bool {
+        raw.split(separator: "\n").contains(Substring(id))
+    }
+    static func toggled(_ raw: String, _ id: String) -> String {
+        var set = raw.split(separator: "\n").map(String.init)
+        if let i = set.firstIndex(of: id) { set.remove(at: i) } else { set.append(id) }
+        return set.joined(separator: "\n")
+    }
+}
+
+/// A section title you can click to fold the section away.
+struct FoldHeader<Trailing: View>: View {
+    let title: String
+    let icon: String
+    let id: String
+    @ViewBuilder var trailing: () -> Trailing
+    @AppStorage(Folds.key) private var folds = ""
+
+    var body: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.15)) { folds = Folds.toggled(folds, id) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .bold))
+                    .rotationEffect(.degrees(Folds.isFolded(folds, id) ? 0 : 90))
+                    .foregroundStyle(.secondary)
+                SectionLabel(title: title, icon: icon)
+                Spacer(minLength: 4)
+                trailing()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+extension FoldHeader where Trailing == EmptyView {
+    init(title: String, icon: String, id: String) {
+        self.init(title: title, icon: icon, id: id, trailing: { EmptyView() })
+    }
+}
 
 struct SectionLabel: View {
     let title: String
