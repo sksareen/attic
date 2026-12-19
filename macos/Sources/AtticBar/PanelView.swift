@@ -232,8 +232,8 @@ struct WorkSection: View {
                 CountChip(n: board.counts.working, label: "working", color: Theme.color(.working))
                 CountChip(n: board.counts.review, label: "for review", color: Theme.ok)
             }
-            ForEach(open.filter { $0.1.status == .stopped || $0.1.status == .working }, id: \.1.id) { project, item in
-                WorkRow(project: project, item: item) { store.openWork(item) }
+            ForEach(byApp(open.filter { $0.1.status == .stopped || $0.1.status == .working }), id: \.0) { app, rows in
+                AppGroup(app: app, rows: rows)
             }
             let review = open.filter { $0.1.status == .review }
             if !review.isEmpty {
@@ -257,11 +257,60 @@ struct WorkSection: View {
                 }
                 .buttonStyle(.plain)
                 if showReview {
-                    ForEach(review.prefix(12), id: \.1.id) { project, item in
-                        WorkRow(project: project, item: item) { store.openWork(item) }
+                    ForEach(byApp(Array(review.prefix(20))), id: \.0) { app, rows in
+                        AppGroup(app: app, rows: rows)
                     }
                 }
             }
+        }
+    }
+}
+
+/// Group (project, item) pairs by the app the chat lives in: the app with
+/// the most chats waiting on you first, then the most recently active.
+func byApp(_ rows: [(String, WorkItem)]) -> [(String, [(String, WorkItem)])] {
+    let groups = Dictionary(grouping: rows) { $0.1.place.isEmpty ? "Other" : $0.1.place }
+    return groups.map { ($0.key, $0.value.sorted { a, b in
+        a.1.status == b.1.status ? a.1.age_seconds < b.1.age_seconds : a.1.status == .stopped
+    }) }
+    .sorted { a, b in
+        let sa = a.1.filter { $0.1.status == .stopped }.count, sb = b.1.filter { $0.1.status == .stopped }.count
+        if sa != sb { return sa > sb }
+        return (a.1.first?.1.age_seconds ?? .max) < (b.1.first?.1.age_seconds ?? .max)
+    }
+}
+
+/// One app's chats under a small header ("Claude app · 3").
+struct AppGroup: View {
+    @EnvironmentObject var store: AtticStore
+    let app: String
+    let rows: [(String, WorkItem)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                Text(app).font(.system(size: 12, weight: .semibold))
+                Text("\(rows.count)")
+                    .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Capsule().fill(Color.primary.opacity(0.07)))
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 4)
+            ForEach(rows, id: \.1.id) { project, item in
+                WorkRow(project: project, item: item) { store.openWork(item) }
+            }
+        }
+    }
+
+    private var icon: String {
+        switch app {
+        case "Claude app": return "bubble.left.and.bubble.right"
+        case "Terminal": return "terminal"
+        case "T3 Code", "Antigravity", "Cursor": return "chevron.left.forwardslash.chevron.right"
+        default: return "app"
         }
     }
 }
@@ -294,7 +343,7 @@ struct WorkRow: View {
                 Circle().fill(Theme.color(item.status)).frame(width: 8, height: 8).padding(.top, 5)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                    Text([project, item.place, Fmt.age(item.age_seconds)].joined(separator: " · "))
+                    Text([project, Fmt.age(item.age_seconds)].joined(separator: " · "))
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     if let flag = item.flag {
                         Label(flag, systemImage: "exclamationmark.shield")
@@ -314,7 +363,7 @@ struct WorkRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .help(item.status == .stopped ? "Waiting on you · open it" : "Open \(item.place)")
+        .help(item.status == .stopped ? "Waiting on you · open it in \(item.place)" : "Open in \(item.place)")
     }
 }
 
