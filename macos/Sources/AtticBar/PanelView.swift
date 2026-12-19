@@ -456,12 +456,13 @@ struct WorkRow: View {
 
 struct SecretsCard: View {
     let secrets: [Secret]
-    @State private var expanded = false
+    @AppStorage(Folds.key) private var folds = ""
+    private var expanded: Bool { Folds.isFolded(folds, "section:keys-open") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() }
+                withAnimation(.easeOut(duration: 0.15)) { folds = Folds.toggled(folds, "section:keys-open") }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "key.fill").font(.system(size: 12)).foregroundStyle(Theme.warn)
@@ -658,6 +659,8 @@ struct SyncActivity: View {
 /// Stored as one newline-separated string under "collapsed".
 enum Folds {
     static let key = "collapsed"
+    /// Folded ids for "Collapse all". review/keys use "-open" ids (folded by default).
+    static let allSections = ["section:work", "section:recent", "section:vault", "section:sync"]
     static func isFolded(_ raw: String, _ id: String) -> Bool {
         raw.split(separator: "\n").contains(Substring(id))
     }
@@ -753,6 +756,13 @@ struct FooterView: View {
                 Toggle("Keep sync running", isOn: $keepSync)
                 Picker("Show in menu bar", selection: $barLabel) {
                     ForEach(BarLabel.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                Divider()
+                Button("Collapse all sections") {
+                    UserDefaults.standard.set(Folds.allSections.joined(separator: "\n"), forKey: Folds.key)
+                }
+                Button("Expand all sections") {
+                    UserDefaults.standard.set("section:review-open\nsection:keys-open", forKey: Folds.key)
                 }
                 Divider()
                 Toggle("Open at login", isOn: $atLogin)
