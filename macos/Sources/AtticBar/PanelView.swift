@@ -232,8 +232,10 @@ struct WorkSection: View {
                 CountChip(n: board.counts.working, label: "working", color: Theme.color(.working))
                 CountChip(n: board.counts.review, label: "for review", color: Theme.ok)
             }
-            ForEach(byApp(open.filter { $0.1.status == .stopped || $0.1.status == .working }), id: \.0) { app, rows in
-                AppGroup(app: app, rows: rows)
+            VStack(spacing: 10) {
+                ForEach(byApp(open.filter { $0.1.status == .stopped || $0.1.status == .working }), id: \.0) { app, rows in
+                    AppGroup(app: app, rows: rows)
+                }
             }
             let review = open.filter { $0.1.status == .review }
             if !review.isEmpty {
@@ -257,8 +259,10 @@ struct WorkSection: View {
                 }
                 .buttonStyle(.plain)
                 if showReview {
-                    ForEach(byApp(Array(review.prefix(20))), id: \.0) { app, rows in
-                        AppGroup(app: app, rows: rows)
+                    VStack(spacing: 10) {
+                        ForEach(byApp(Array(review.prefix(20))), id: \.0) { app, rows in
+                            AppGroup(app: app, rows: rows)
+                        }
                     }
                 }
             }
@@ -280,38 +284,99 @@ func byApp(_ rows: [(String, WorkItem)]) -> [(String, [(String, WorkItem)])] {
     }
 }
 
-/// One app's chats under a small header ("Claude app · 3").
+/// One app's chats in their own card, headed by the app's real icon and name.
 struct AppGroup: View {
     @EnvironmentObject var store: AtticStore
     let app: String
     let rows: [(String, WorkItem)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-                Text(app).font(.system(size: 12, weight: .semibold))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                AppLogo(app: app, size: 20)
+                Text(app).font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: 0)
+                let waiting = rows.filter { $0.1.status == .stopped }.count
+                if waiting > 0 {
+                    Text("\(waiting) need you")
+                        .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(Theme.stop)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Capsule().fill(Theme.stop.opacity(0.12)))
+                }
                 Text("\(rows.count)")
                     .font(.system(size: 11, weight: .medium)).monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
                     .background(Capsule().fill(Color.primary.opacity(0.07)))
-                Spacer(minLength: 0)
             }
-            .padding(.top, 4)
-            ForEach(rows, id: \.1.id) { project, item in
-                WorkRow(project: project, item: item) { store.openWork(item) }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            Divider().opacity(0.6)
+            ForEach(Array(rows.enumerated()), id: \.element.1.id) { i, row in
+                if i > 0 { Divider().padding(.leading, 30).opacity(0.5) }
+                WorkRow(project: row.0, item: row.1) { store.openWork(row.1) }
             }
+        }
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+    }
+}
+
+/// The app's own icon from /Applications, else a symbol.
+struct AppLogo: View {
+    let app: String
+    let size: CGFloat
+
+    var body: some View {
+        if let img = AppLogo.icon(for: app) {
+            Image(nsImage: img).resizable().interpolation(.high).frame(width: size, height: size)
+        } else {
+            Image(systemName: app == "Terminal" ? "terminal" : "app.dashed")
+                .font(.system(size: size * 0.7))
+                .frame(width: size, height: size)
+                .foregroundStyle(.secondary)
         }
     }
 
-    private var icon: String {
-        switch app {
-        case "Claude app": return "bubble.left.and.bubble.right"
-        case "Terminal": return "terminal"
-        case "T3 Code", "Antigravity", "Cursor": return "chevron.left.forwardslash.chevron.right"
-        default: return "app"
+    private static var cache: [String: NSImage] = [:]
+    private static let bundleIDs: [String: [String]] = [
+        "Claude app": ["com.anthropic.claudefordesktop"],
+        "Terminal": ["com.apple.Terminal"],
+        "T3 Code": ["com.t3tools.t3code", "chat.t3.code"],
+        "Antigravity": ["com.google.antigravity"],
+        "Cursor": ["com.todesktop.230313mzl4w4u92"],
+        "iTerm": ["com.googlecode.iterm2"],
+        "Ghostty": ["com.mitchellh.ghostty"],
+        "VS Code": ["com.microsoft.VSCode"],
+    ]
+    private static let appNames: [String: [String]] = [
+        "Claude app": ["Claude"],
+        "T3 Code": ["T3 Code", "T3Code"],
+        "VS Code": ["Visual Studio Code"],
+    ]
+
+    static func icon(for app: String) -> NSImage? {
+        if let hit = cache[app] { return hit }
+        let ws = NSWorkspace.shared
+        var url: URL?
+        for id in bundleIDs[app] ?? [] {
+            if let u = ws.urlForApplication(withBundleIdentifier: id) { url = u; break }
         }
+        if url == nil {
+            let fm = FileManager.default
+            let dirs = ["/Applications", "/System/Applications", "/System/Applications/Utilities",
+                        "\(NSHomeDirectory())/Applications"]
+            outer: for name in (appNames[app] ?? []) + [app] {
+                for d in dirs where fm.fileExists(atPath: "\(d)/\(name).app") {
+                    url = URL(fileURLWithPath: "\(d)/\(name).app"); break outer
+                }
+            }
+        }
+        guard let u = url else { return nil }
+        let img = ws.icon(forFile: u.path)
+        cache[app] = img
+        return img
     }
 }
 
@@ -356,9 +421,8 @@ struct WorkRow: View {
                 Image(systemName: "arrow.up.forward").font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary).opacity(hover ? 1 : 0)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(item.status == .stopped ? Theme.stop.opacity(0.08) : Theme.card))
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(hover ? Color.primary.opacity(0.05) : (item.status == .stopped ? Theme.stop.opacity(0.06) : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
