@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in Attic doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please don't paste chat contents or keys: a short description is enough.
+        Security problems go to [private reporting](https://github.com/sksareen/attic/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. attic import ~/Downloads/chatgpt-export.zip
+        2. attic search "..."
+  - type: input
+    id: version
+    attributes:
+      label: Attic version
+      description: Output of `attic --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS
+      options: [macOS (Apple silicon), Linux, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options: [Import, Search, Sync daemon, Browser extension, MCP server, Secrets, Install]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or logs
+      description: Run the command with `--json` if that helps. Check for private text before pasting.
+      render: shell
